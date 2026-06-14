@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
-  View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Platform 
+  View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Platform, Image 
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../servicios/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
 import CelebracionMeta from '../componentes/CelebracionMeta';
+import BotonesOpciones from '../componentes/BotonesOpciones';
+import ImagenZoom from '../componentes/ImagenZoom';
+import { obtenerPreguntasSimulacro } from '../servicios/cachePreguntas';
 
 export default function MotorSimulacro({ route, navigation }) {
   // Recibimos parámetros de la pantalla anterior (nivel, cantidad de preguntas, etc.)
@@ -52,6 +55,16 @@ export default function MotorSimulacro({ route, navigation }) {
     return () => clearInterval(timer);
   }, [tiempoRestante, cargando, examenTerminado]);
 
+  // Mezcla un array aleatoriamente (Fisher-Yates)
+  const mezclarArray = (array) => {
+    const copia = [...array];
+    for (let i = copia.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copia[i], copia[j]] = [copia[j], copia[i]];
+    }
+    return copia;
+  };
+
   const cargarPreguntas = async () => {
     try {
       // 1. Obtener meta del usuario
@@ -63,14 +76,14 @@ export default function MotorSimulacro({ route, navigation }) {
         }
       }
 
-      // 2. Cargar preguntas
-      const { data, error } = await supabase
-        .from('preguntas')
-        .select('*')
-        .limit(cantidadPreguntas); // Trae solo las preguntas solicitadas
+      // 2. Traer el pool de preguntas desde la memoria caché (precargadas)
+      const data = await obtenerPreguntasSimulacro();
 
-      if (error) throw error;
-      setPreguntas(data);
+      if (!data) throw new Error("No se pudieron cargar las preguntas");
+
+      // 3. Mezclar aleatoriamente y tomar solo las necesarias
+      const mezcladas = mezclarArray(data).slice(0, cantidadPreguntas);
+      setPreguntas(mezcladas);
     } catch (error) {
       console.log('Error cargando preguntas:', error.message);
     } finally {
@@ -84,28 +97,35 @@ export default function MotorSimulacro({ route, navigation }) {
     return `${mins}:${segs < 10 ? '0' : ''}${segs}`;
   };
 
-  const seleccionarOpcion = (letra) => {
+  const seleccionarOpcion = useCallback((letra) => {
     setOpcionSeleccionada(letra);
+    // Guardar inmediatamente en respuestasUsuario para no perderlo al retroceder
+    setRespuestasUsuario(prev => ({
+      ...prev,
+      [preguntas[indiceActual].id]: letra
+    }));
+  }, [preguntas, indiceActual]);
+
+  const retrocederPregunta = () => {
+    if (indiceActual > 0) {
+      const nuevoIndice = indiceActual - 1;
+      setIndiceActual(nuevoIndice);
+      // Restaurar la opción de la pregunta anterior si ya estaba marcada
+      setOpcionSeleccionada(respuestasUsuario[preguntas[nuevoIndice].id] || null);
+    }
   };
 
   const avanzarPregunta = () => {
-    // Guardamos la respuesta del usuario
-    const nuevasRespuestas = {
-      ...respuestasUsuario,
-      [preguntas[indiceActual].id]: opcionSeleccionada
-    };
-    
-    setRespuestasUsuario(nuevasRespuestas);
-
-    // Limpiamos la selección para la siguiente pregunta
-    setOpcionSeleccionada(null);
-
-    // Avanzamos o terminamos
-    if (indiceActual < preguntas.length - 1) {
-      setIndiceActual(indiceActual + 1);
-    } else {
-      finalizarExamen(nuevasRespuestas);
+    if (indiceActual === preguntas.length - 1) {
+      finalizarExamen(respuestasUsuario);
+      return;
     }
+    
+    // Avanzamos a la siguiente
+    const nuevoIndice = indiceActual + 1;
+    setIndiceActual(nuevoIndice);
+    // Restaurar la opción de la siguiente pregunta si ya la había marcado antes
+    setOpcionSeleccionada(respuestasUsuario[preguntas[nuevoIndice].id] || null);
   };
 
 const finalizarExamen = async (respuestasFinales = respuestasUsuario) => {
@@ -215,12 +235,6 @@ const finalizarExamen = async (respuestasFinales = respuestasUsuario) => {
 
   // PANTALLA DEL EXAMEN ACTIVO
   const preguntaActiva = preguntas[indiceActual];
-  const opciones = [
-    { letra: 'A', texto: preguntaActiva.opcion_a },
-    { letra: 'B', texto: preguntaActiva.opcion_b },
-    { letra: 'C', texto: preguntaActiva.opcion_c },
-    { letra: 'D', texto: preguntaActiva.opcion_d },
-  ];
 
   return (
     <SafeAreaView style={estilos.areaSegura} edges={['top']}>
@@ -254,31 +268,35 @@ const finalizarExamen = async (respuestasFinales = respuestasUsuario) => {
         {/* TEXTO DE LA PREGUNTA */}
         <Text style={estilos.textoPregunta}>{preguntaActiva.texto_pregunta}</Text>
 
-        {/* OPCIONES */}
-        <View style={estilos.contenedorOpciones}>
-          {opciones.map((opc) => {
-            const esSeleccionada = opcionSeleccionada === opc.letra;
-            return (
-              <TouchableOpacity 
-                key={opc.letra}
-                style={[estilos.botonOpcion, esSeleccionada && estilos.botonOpcionActiva]}
-                onPress={() => seleccionarOpcion(opc.letra)}
-                activeOpacity={0.7}
-              >
-                <View style={[estilos.circuloLetra, esSeleccionada && estilos.circuloLetraActiva]}>
-                  <Text style={[estilos.textoLetra, esSeleccionada && estilos.textoLetraActiva]}>{opc.letra}</Text>
-                </View>
-                <Text style={[estilos.textoOpcion, esSeleccionada && estilos.textoOpcionActiva]}>{opc.texto}</Text>
-              </TouchableOpacity>
-            )
-          })}
-        </View>
+        {/* IMAGEN DE LA PREGUNTA CON ZOOM */}
+        {preguntaActiva.imagen_url ? (
+          <ImagenZoom
+            uri={preguntaActiva.imagen_url}
+            style={{ width: '100%', height: 220, marginBottom: 20, borderRadius: 12 }}
+          />
+        ) : null}
+
+        {/* OPCIONES DINÁMICAS */}
+        <BotonesOpciones
+          pregunta={preguntaActiva}
+          opcionSeleccionada={opcionSeleccionada}
+          onSeleccionar={seleccionarOpcion}
+        />
       </ScrollView>
 
-      {/* FOOTER - BOTÓN SIGUIENTE */}
-      <View style={estilos.footer}>
+      {/* FOOTER - BOTONES ANTERIOR / SIGUIENTE */}
+      <View style={[estilos.footer, { flexDirection: 'row', gap: 12 }]}>
+        {indiceActual > 0 && (
+          <TouchableOpacity 
+            style={{ flex: 1, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 16, justifyContent: 'center', alignItems: 'center' }}
+            onPress={retrocederPregunta}
+          >
+            <Text style={{ color: '#475569', fontWeight: '800', fontSize: 16 }}>Anterior</Text>
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity 
-          style={[estilos.btnSiguiente, !opcionSeleccionada && estilos.btnSiguienteDeshabilitado]}
+          style={[estilos.btnSiguiente, !opcionSeleccionada && estilos.btnSiguienteDeshabilitado, { flex: 2 }]}
           onPress={avanzarPregunta}
           disabled={!opcionSeleccionada}
         >
@@ -288,7 +306,7 @@ const finalizarExamen = async (respuestasFinales = respuestasUsuario) => {
             start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
           >
             <Text style={[estilos.textoSiguiente, !opcionSeleccionada && { color: '#94A3B8' }]}>
-              {indiceActual === preguntas.length - 1 ? 'Finalizar Simulacro' : 'Siguiente Pregunta'}
+              {indiceActual === preguntas.length - 1 ? 'Finalizar Simulacro' : 'Siguiente'}
             </Text>
             {opcionSeleccionada && <Ionicons name="arrow-forward" size={20} color="#FFF" style={{marginLeft: 8}} />}
           </LinearGradient>
