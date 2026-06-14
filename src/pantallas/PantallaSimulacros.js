@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, Platform
 } from 'react-native';
@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colores } from '../tema/colores';
 import RachaFlotante from '../componentes/RachaFlotante';
 import { useTheme } from '../contextos/ThemeContext';
+import { precargarPreguntasSimulacro } from '../servicios/cachePreguntas';
 
 export default function PantallaSimulacros({ navigation }) {
   const { colors, primaryColor, fontSizeScale } = useTheme();
@@ -16,6 +17,11 @@ export default function PantallaSimulacros({ navigation }) {
   // Estados para los selectores de los simulacros cortos
   const [selFacil, setSelFacil] = useState(30);
   const [selMedio, setSelMedio] = useState(60);
+
+  // Iniciar la descarga de preguntas en segundo plano apenas se abre la pantalla
+  useEffect(() => {
+    precargarPreguntasSimulacro();
+  }, []);
 
   const iniciarSimulacro = (nivel, cantidad) => {
     // Al presionar iniciar, enviamos cuántas preguntas y minutos queremos

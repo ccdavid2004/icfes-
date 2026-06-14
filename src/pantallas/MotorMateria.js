@@ -1,12 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
-  View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Modal, Platform
+  View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Modal, Platform, Image
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../servicios/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../contextos/ThemeContext';
+import BotonesOpciones from '../componentes/BotonesOpciones';
+import ImagenZoom from '../componentes/ImagenZoom';
 
 // Configuración por materia (colores y nombres para la tabla de Supabase)
 const CONFIG_MATERIAS = {
@@ -63,17 +65,31 @@ export default function MotorMateria({ route, navigation }) {
     return () => clearInterval(timer);
   }, [tiempoRestante, cargando, examenTerminado, preguntas.length]);
 
+  // Mezcla un array aleatoriamente (Fisher-Yates)
+  const mezclarArray = (array) => {
+    const copia = [...array];
+    for (let i = copia.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copia[i], copia[j]] = [copia[j], copia[i]];
+    }
+    return copia;
+  };
+
   const cargarPreguntas = async () => {
     try {
-      // Trae preguntas al azar de la materia seleccionada
+      // Trae un pool grande de la materia para tener variedad al mezclar
+      const POOL = Math.max(TOTAL_PREGUNTAS * 3, 100);
       const { data, error } = await supabase
         .from('preguntas')
         .select('*')
         .eq('materia', config.supabaseNombre)
-        .limit(TOTAL_PREGUNTAS);
+        .limit(POOL);
 
       if (error) throw error;
-      setPreguntas(data || []);
+
+      // Mezclar aleatoriamente y tomar solo las necesarias
+      const mezcladas = mezclarArray(data || []).slice(0, TOTAL_PREGUNTAS);
+      setPreguntas(mezcladas);
     } catch (error) {
       console.log('Error cargando preguntas de materia:', error.message);
     } finally {
@@ -87,24 +103,35 @@ export default function MotorMateria({ route, navigation }) {
     return `${mins}:${segs < 10 ? '0' : ''}${segs}`;
   };
 
-  const seleccionarOpcion = (letra) => {
+  const seleccionarOpcion = useCallback((letra) => {
     setOpcionSeleccionada(letra);
+    // Guardar inmediatamente en respuestasUsuario para no perderlo al retroceder
+    setRespuestasUsuario(prev => ({
+      ...prev,
+      [preguntas[indiceActual].id]: letra
+    }));
+  }, [preguntas, indiceActual]);
+
+  const retrocederPregunta = () => {
+    if (indiceActual > 0) {
+      const nuevoIndice = indiceActual - 1;
+      setIndiceActual(nuevoIndice);
+      // Restaurar la opción de la pregunta anterior si ya estaba marcada
+      setOpcionSeleccionada(respuestasUsuario[preguntas[nuevoIndice].id] || null);
+    }
   };
 
   const avanzarPregunta = () => {
-    const nuevasRespuestas = {
-      ...respuestasUsuario,
-      [preguntas[indiceActual].id]: opcionSeleccionada
-    };
-    
-    setRespuestasUsuario(nuevasRespuestas);
-    setOpcionSeleccionada(null);
-
-    if (indiceActual < preguntas.length - 1) {
-      setIndiceActual(indiceActual + 1);
-    } else {
-      finalizarPractica(nuevasRespuestas);
+    if (indiceActual === preguntas.length - 1) {
+      finalizarPractica(respuestasUsuario);
+      return;
     }
+    
+    // Avanzamos a la siguiente
+    const nuevoIndice = indiceActual + 1;
+    setIndiceActual(nuevoIndice);
+    // Restaurar la opción de la siguiente pregunta si ya la había marcado antes
+    setOpcionSeleccionada(respuestasUsuario[preguntas[nuevoIndice].id] || null);
   };
 
   const finalizarPractica = async (respuestasFinales = respuestasUsuario) => {
@@ -326,12 +353,6 @@ export default function MotorMateria({ route, navigation }) {
 
   // ─── PANTALLA DEL EXAMEN ACTIVO ───
   const preguntaActiva = preguntas[indiceActual];
-  const opciones = [
-    { letra: 'A', texto: preguntaActiva.opcion_a },
-    { letra: 'B', texto: preguntaActiva.opcion_b },
-    { letra: 'C', texto: preguntaActiva.opcion_c },
-    { letra: 'D', texto: preguntaActiva.opcion_d },
-  ];
 
   return (
     <SafeAreaView style={[estilos.areaSegura, { backgroundColor: colors.background }]} edges={['top']}>
@@ -367,34 +388,37 @@ export default function MotorMateria({ route, navigation }) {
         {/* TEXTO DE LA PREGUNTA */}
         <Text style={[estilos.textoPregunta, { color: colors.text, fontSize: 20 * fontSizeScale }]}>{preguntaActiva.texto_pregunta}</Text>
 
-        {/* OPCIONES */}
-        <View style={estilos.contenedorOpciones}>
-          {opciones.map((opc) => {
-            const esSeleccionada = opcionSeleccionada === opc.letra;
-            return (
-              <TouchableOpacity 
-                key={opc.letra}
-                style={[
-                  estilos.botonOpcion, 
-                  { backgroundColor: colors.card, borderColor: esSeleccionada ? colorMateria : colors.border }
-                ]}
-                onPress={() => seleccionarOpcion(opc.letra)}
-                activeOpacity={0.7}
-              >
-                <View style={[estilos.circuloLetra, { backgroundColor: esSeleccionada ? colorMateria : colors.background }]}>
-                  <Text style={[estilos.textoLetra, { color: esSeleccionada ? '#FFF' : colors.textSecondary }]}>{opc.letra}</Text>
-                </View>
-                <Text style={[estilos.textoOpcion, { color: esSeleccionada ? colors.text : colors.textSecondary, fontWeight: esSeleccionada ? '700' : '500' }]}>{opc.texto}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        {/* IMAGEN DE LA PREGUNTA CON ZOOM */}
+        {preguntaActiva.imagen_url ? (
+          <ImagenZoom
+            uri={preguntaActiva.imagen_url}
+            style={{ width: '100%', height: 220, marginBottom: 20, borderRadius: 12 }}
+          />
+        ) : null}
+
+        {/* OPCIONES DINÁMICAS */}
+        <BotonesOpciones
+          pregunta={preguntaActiva}
+          opcionSeleccionada={opcionSeleccionada}
+          onSeleccionar={seleccionarOpcion}
+          colors={colors}
+          colorPrimario={colorMateria}
+        />
       </ScrollView>
 
-      {/* FOOTER */}
-      <View style={[estilos.footer, { backgroundColor: colors.card, borderTopColor: colors.border }]}>
+      {/* FOOTER - BOTONES ANTERIOR / SIGUIENTE */}
+      <View style={[estilos.footer, { backgroundColor: colors.card, borderTopColor: colors.border, flexDirection: 'row', gap: 12 }]}>
+        {indiceActual > 0 && (
+          <TouchableOpacity 
+            style={{ flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 16, justifyContent: 'center', alignItems: 'center' }}
+            onPress={retrocederPregunta}
+          >
+            <Text style={{ color: colors.textSecondary, fontWeight: '800', fontSize: 16 * fontSizeScale }}>Anterior</Text>
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity 
-          style={[estilos.btnSiguiente, !opcionSeleccionada && estilos.btnSiguienteDeshabilitado]}
+          style={[estilos.btnSiguiente, !opcionSeleccionada && estilos.btnSiguienteDeshabilitado, { flex: 2 }]}
           onPress={avanzarPregunta}
           disabled={!opcionSeleccionada}
         >
@@ -404,7 +428,7 @@ export default function MotorMateria({ route, navigation }) {
             start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
           >
             <Text style={[estilos.textoSiguiente, { color: opcionSeleccionada ? '#FFF' : colors.iconSecondary, fontSize: 16 * fontSizeScale }]}>
-              {indiceActual === preguntas.length - 1 ? 'Finalizar Práctica' : 'Siguiente Pregunta'}
+              {indiceActual === preguntas.length - 1 ? 'Finalizar Práctica' : 'Siguiente'}
             </Text>
             {opcionSeleccionada && <Ionicons name="arrow-forward" size={20} color="#FFF" style={{ marginLeft: 8 }} />}
           </LinearGradient>
