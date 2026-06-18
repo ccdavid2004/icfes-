@@ -13,11 +13,11 @@ export const precargarPreguntasSimulacro = () => {
   // Si ya se cargaron o ya hay una carga en proceso, no hacemos nada
   if (cacheSimulacroGlobal || promesaCargaSimulacro) return promesaCargaSimulacro;
 
-  // Traemos un pool gigante de preguntas (ej. 300) para cubrir cualquier simulacro
+  // Traemos un pool gigante de preguntas (ej. 1000) para cubrir cualquier simulacro
   promesaCargaSimulacro = supabase
     .from('preguntas')
     .select('*')
-    .limit(300)
+    .limit(1000)
     .then(({ data, error }) => {
       if (!error && data) {
         cacheSimulacroGlobal = data;
@@ -51,4 +51,23 @@ export const obtenerPreguntasSimulacro = async () => {
 export const limpiarCachePreguntas = () => {
   cacheSimulacroGlobal = null;
   promesaCargaSimulacro = null;
+};
+
+export const obtenerPreguntasPorMateria = async (materia) => {
+  const todasLasPreguntas = await obtenerPreguntasSimulacro();
+  if (!todasLasPreguntas) return null;
+  return todasLasPreguntas.filter(p => p.materia === materia);
+};
+
+/**
+ * Devuelve las preguntas de forma SÍNCRONA (para que la pantalla cargue en 0ms sin parpadeos)
+ * Se usa para inicializar el estado (useState) directamente con los datos.
+ */
+export const obtenerPreguntasSimulacroSincrono = () => {
+  return cacheSimulacroGlobal || [];
+};
+
+export const obtenerPreguntasMateriaSincrono = (materia) => {
+  if (!cacheSimulacroGlobal) return [];
+  return cacheSimulacroGlobal.filter(p => p.materia === materia);
 };

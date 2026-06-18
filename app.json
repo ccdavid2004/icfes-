@@ -7,6 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon-v2.png",
     "userInterfaceStyle": "automatic",
+    "jsEngine": "hermes",
     "splash": {
       "image": "./assets/splash-v2.png",
       "resizeMode": "contain",
@@ -30,6 +31,17 @@
     },
     "plugins": [
       "@react-native-community/datetimepicker"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "1ed000d4-0222-423a-8c21-5478fa24dd3e"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/1ed000d4-0222-423a-8c21-5478fa24dd3e"
+    }
   }
 }

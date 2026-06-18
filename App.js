@@ -11,19 +11,23 @@ import InicioSesion from './src/pantallas/InicioSesion';
 import Registro from './src/pantallas/Registro';
 import RecuperarContrasena from './src/pantallas/RecuperarContrasena';
 import RestablecerContrasena from './src/pantallas/RestablecerContrasena';
-import PantallaPrincipal from './src/pantallas/PantallaPrincipal';
-import PantallaProgreso from './src/pantallas/PantallaProgreso';
-import PantallaSimulacros from './src/pantallas/PantallaSimulacros';
+
+// Pantallas del Motor, Perfil y Notificaciones (fuera del Tab)
 import MotorSimulacro from './src/pantallas/MotorSimulacro';
 import MotorMateria from './src/pantallas/MotorMateria';
-import PantallaAjustes from './src/pantallas/PantallaAjustes';
+import PantallaResultados from './src/pantallas/PantallaResultados';
 import PantallaRacha from './src/pantallas/PantallaRacha';
 import PantallaPerfil from './src/pantallas/PantallaPerfil';
 import PantallaApariencia from './src/pantallas/PantallaApariencia';
 import PantallaAyudaSoporte from './src/pantallas/PantallaAyudaSoporte';
 import PantallaNotificaciones from './src/pantallas/PantallaNotificaciones';
-// 2. Importamos la NUEVA pantalla de Onboarding
+
+// Pantalla de Onboarding
 import PantallaOnboarding from './src/pantallas/PantallaOnboarding';
+
+// Nuevo Tab Navigator (Contiene Inicio, Progreso, Simulacros, Ajustes)
+import NavegacionPrincipal from './src/navegacion/NavegacionPrincipal';
+
 import { ThemeProvider, useTheme } from './src/contextos/ThemeContext';
 import { solicitarPermisos, enviarBienvenida, obtenerPreferencias, programarRecordatorioRacha } from './src/servicios/ServicioNotificaciones';
 
@@ -91,7 +95,7 @@ function AppContent() {
 
       if (!error && data) {
         setOnboardingCompletado(data.onboarding_completado);
-        
+
         // Inicializar notificaciones al entrar
         inicializarNotificaciones(data.nombre);
       }
@@ -149,13 +153,11 @@ function AppContent() {
             {!onboardingCompletado && (
               <Stack.Screen name="PantallaOnboarding" component={PantallaOnboarding} />
             )}
-            {/* La Pantalla Principal siempre está disponible, así el Onboarding puede navegar hacia ella */}
-            <Stack.Screen name="PantallaPrincipal" component={PantallaPrincipal} />
-            <Stack.Screen name="PantallaProgreso" component={PantallaProgreso} />
-            <Stack.Screen name="PantallaSimulacros" component={PantallaSimulacros} />
+            {/* El Tab Navigator Maestro reemplaza las 4 pantallas individuales */}
+            <Stack.Screen name="PantallaPrincipal" component={NavegacionPrincipal} />
             <Stack.Screen name="MotorSimulacro" component={MotorSimulacro} />
             <Stack.Screen name="MotorMateria" component={MotorMateria} />
-            <Stack.Screen name="PantallaAjustes" component={PantallaAjustes} />
+            <Stack.Screen name="PantallaResultados" component={PantallaResultados} />
             <Stack.Screen name="PantallaRacha" component={PantallaRacha} />
             <Stack.Screen name="PantallaPerfil" component={PantallaPerfil} />
             <Stack.Screen name="PantallaApariencia" component={PantallaApariencia} />

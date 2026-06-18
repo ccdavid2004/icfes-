@@ -9,6 +9,17 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../contextos/ThemeContext';
 import BotonesOpciones from '../componentes/BotonesOpciones';
 import ImagenZoom from '../componentes/ImagenZoom';
+import { obtenerPreguntasPorMateria, obtenerPreguntasMateriaSincrono } from '../servicios/cachePreguntas';
+
+// Mezcla un array aleatoriamente (Fisher-Yates)
+const mezclarArray = (array) => {
+  const copia = [...array];
+  for (let i = copia.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copia[i], copia[j]] = [copia[j], copia[i]];
+  }
+  return copia;
+};
 
 // Configuración por materia (colores y nombres para la tabla de Supabase)
 const CONFIG_MATERIAS = {
@@ -29,8 +40,14 @@ export default function MotorMateria({ route, navigation }) {
   const config = CONFIG_MATERIAS[materia] || CONFIG_MATERIAS['Lectura Crítica'];
   const colorMateria = config.gradiente[0];
 
-  const [preguntas, setPreguntas] = useState([]);
-  const [cargando, setCargando] = useState(true);
+  const [preguntas, setPreguntas] = useState(() => {
+    // Inicialización SÍNCRONA: tomamos las preguntas directamente de la memoria RAM
+    const cacheadas = obtenerPreguntasMateriaSincrono(config.supabaseNombre);
+    return mezclarArray(cacheadas).slice(0, TOTAL_PREGUNTAS);
+  });
+  
+  // Si ya tenemos preguntas, ya no estamos "cargando". La pantalla entra instantáneamente.
+  const [cargando, setCargando] = useState(preguntas.length === 0);
 
   // Estados del examen
   const [indiceActual, setIndiceActual] = useState(0);
@@ -47,10 +64,6 @@ export default function MotorMateria({ route, navigation }) {
   const [tiempoRestante, setTiempoRestante] = useState(TIEMPO_MINUTOS * 60);
 
   useEffect(() => {
-    cargarPreguntas();
-  }, []);
-
-  useEffect(() => {
     if (cargando || examenTerminado || preguntas.length === 0) return;
 
     if (tiempoRestante <= 0) {
@@ -65,37 +78,7 @@ export default function MotorMateria({ route, navigation }) {
     return () => clearInterval(timer);
   }, [tiempoRestante, cargando, examenTerminado, preguntas.length]);
 
-  // Mezcla un array aleatoriamente (Fisher-Yates)
-  const mezclarArray = (array) => {
-    const copia = [...array];
-    for (let i = copia.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copia[i], copia[j]] = [copia[j], copia[i]];
-    }
-    return copia;
-  };
 
-  const cargarPreguntas = async () => {
-    try {
-      // Trae un pool grande de la materia para tener variedad al mezclar
-      const POOL = Math.max(TOTAL_PREGUNTAS * 3, 100);
-      const { data, error } = await supabase
-        .from('preguntas')
-        .select('*')
-        .eq('materia', config.supabaseNombre)
-        .limit(POOL);
-
-      if (error) throw error;
-
-      // Mezclar aleatoriamente y tomar solo las necesarias
-      const mezcladas = mezclarArray(data || []).slice(0, TOTAL_PREGUNTAS);
-      setPreguntas(mezcladas);
-    } catch (error) {
-      console.log('Error cargando preguntas de materia:', error.message);
-    } finally {
-      setCargando(false);
-    }
-  };
 
   const formatearTiempo = (segundos) => {
     const mins = Math.floor(segundos / 60);
@@ -188,7 +171,15 @@ export default function MotorMateria({ route, navigation }) {
     }
 
     setCargando(false);
-    setExamenTerminado(true);
+    
+    // Navegar a la pantalla universal de resultados
+    const puntajeCalculado = Math.round((aciertos / preguntas.length) * 500);
+    navigation.replace('PantallaResultados', { 
+      puntajeIcfes: puntajeCalculado, 
+      correctas: aciertos, 
+      total: preguntas.length, 
+      tipo: materia 
+    });
   };
 
   // ─── PANTALLA DE CARGA ───
@@ -224,130 +215,6 @@ export default function MotorMateria({ route, navigation }) {
           <Text style={[estilos.textoBtnVolverVacio, { fontSize: 15 * fontSizeScale }]}>Volver al Inicio</Text>
         </TouchableOpacity>
       </View>
-    );
-  }
-
-  // ─── PANTALLA DE RESULTADOS ───
-  if (examenTerminado) {
-    const porcentaje = Math.round((correctas / preguntas.length) * 100);
-    const emojiResultado = porcentaje >= 80 ? '🏆' : porcentaje >= 60 ? '💪' : porcentaje >= 40 ? '📚' : '🔥';
-
-    return (
-      <SafeAreaView style={[estilos.areaSegura, { backgroundColor: colors.background }]} edges={['top']}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={estilos.contenedorResultado}>
-          
-          <LinearGradient colors={config.gradiente} style={estilos.tarjetaResultado} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
-            <View style={estilos.circuloDecor1} />
-            <View style={estilos.circuloDecor2} />
-            
-            <Text style={estilos.emojiResultado}>{emojiResultado}</Text>
-            <Text style={estilos.tituloResultado}>Práctica Finalizada</Text>
-            <Text style={estilos.subtituloResultado}>{materia}</Text>
-
-            <View style={estilos.filaPuntaje}>
-              <Text style={estilos.numeroPuntaje}>{correctas}</Text>
-              <Text style={estilos.separadorPuntaje}>/</Text>
-              <Text style={estilos.totalPuntaje}>{preguntas.length}</Text>
-            </View>
-
-            <View style={estilos.barraResultado}>
-              <View style={[estilos.barraRellenoResultado, { width: `${porcentaje}%` }]} />
-            </View>
-            <Text style={estilos.textoPorcentaje}>{porcentaje}% de aciertos</Text>
-          </LinearGradient>
-
-          <View style={estilos.filaAcciones}>
-            <TouchableOpacity 
-              style={[estilos.btnAccion, { backgroundColor: colors.card, borderColor: colors.border }]}
-              onPress={() => setModalRevision(true)}
-            >
-              <Ionicons name="eye-outline" size={20} color={colorMateria} />
-              <Text style={[estilos.textoAccion, { color: colors.text, fontSize: 14 * fontSizeScale }]}>Ver Revisión</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={[estilos.btnAccion, { backgroundColor: colorMateria }]}
-              onPress={() => navigation.replace('PantallaPrincipal')}
-            >
-              <Ionicons name="home-outline" size={20} color="#FFF" />
-              <Text style={[estilos.textoAccion, { color: '#FFF', fontSize: 14 * fontSizeScale }]}>Ir al Inicio</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Mensaje motivacional */}
-          <View style={[estilos.cajaMensaje, { backgroundColor: colorMateria + '12', borderColor: colorMateria + '25' }]}>
-            <Ionicons name="bulb" size={20} color={colorMateria} />
-            <Text style={[estilos.textoMensaje, { color: colors.text, fontSize: 14 * fontSizeScale }]}>
-              {porcentaje >= 80 
-                ? '¡Excelente dominio! Estás muy bien preparado en esta materia.'
-                : porcentaje >= 60 
-                ? '¡Buen trabajo! Sigue practicando para perfeccionar tus respuestas.'
-                : 'Practica más esta materia. Cada intento te acerca a tu meta.'}
-            </Text>
-          </View>
-        </ScrollView>
-
-        {/* ─── MODAL DE REVISIÓN ─── */}
-        <Modal visible={modalRevision} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setModalRevision(false)}>
-          <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-            <View style={[estilos.modalHeader, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-              <Text style={[estilos.modalTitulo, { color: colors.text, fontSize: 20 * fontSizeScale }]}>Revisión - {materia}</Text>
-              <TouchableOpacity onPress={() => setModalRevision(false)} style={[estilos.btnCerrarModal, { backgroundColor: colors.background }]}>
-                <Ionicons name="close" size={24} color={colors.text} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView contentContainerStyle={{ padding: 20 }}>
-              <LinearGradient colors={config.gradiente} style={estilos.resumenRevision}>
-                <Text style={estilos.textoResumenRevision}>{correctas} de {preguntas.length} correctas</Text>
-              </LinearGradient>
-
-              {reporteDetallado.map((resp, idx) => {
-                let esCorrecta = false;
-                if (resp.seleccionada !== 'Ninguna') {
-                  const letraSeleccionada = resp.seleccionada.trim().toUpperCase();
-                  const correctaDB = String(resp.correcta || '').trim();
-                  // Usamos la pregunta original de la lista para obtener el texto de la opción
-                  const pOriginal = preguntas[idx];
-                  const textoOpcionSeleccionada = pOriginal ? (pOriginal[`opcion_${letraSeleccionada.toLowerCase()}`] || '') : '';
-                  
-                  esCorrecta = (letraSeleccionada === correctaDB.toUpperCase()) || 
-                               (textoOpcionSeleccionada.trim() !== '' && textoOpcionSeleccionada.trim().toLowerCase() === correctaDB.toLowerCase());
-                }
-                return (
-                  <View key={idx} style={[estilos.tarjetaRevision, { backgroundColor: colors.card, borderColor: esCorrecta ? '#10B981' : '#EF4444' }]}>
-                    <View style={estilos.headerRevision}>
-                      <View style={[estilos.numeroPregRevision, { backgroundColor: colorMateria + '15' }]}>
-                        <Text style={[estilos.textoNumeroRevision, { color: colorMateria }]}>{idx + 1}</Text>
-                      </View>
-                      <Ionicons name={esCorrecta ? "checkmark-circle" : "close-circle"} size={24} color={esCorrecta ? '#10B981' : '#EF4444'} />
-                    </View>
-                    
-                    <Text style={[estilos.preguntaRevision, { color: colors.text, fontSize: 15 * fontSizeScale }]}>{resp.pregunta}</Text>
-                    
-                    <Text style={[estilos.textoRespuesta, { color: colors.textSecondary }]}>
-                      Tu respuesta: <Text style={{ color: esCorrecta ? '#10B981' : '#EF4444', fontWeight: 'bold' }}>{resp.seleccionada}</Text>
-                    </Text>
-                    
-                    {!esCorrecta && (
-                      <Text style={[estilos.textoRespuesta, { color: colors.textSecondary }]}>
-                        Respuesta correcta: <Text style={{ fontWeight: 'bold', color: '#10B981' }}>{resp.correcta}</Text>
-                      </Text>
-                    )}
-
-                    {resp.justificacion && (
-                      <View style={[estilos.cajaJustificacion, { backgroundColor: colorMateria + '08' }]}>
-                        <Ionicons name="bulb" size={16} color={colorMateria} />
-                        <Text style={[estilos.textoJustificacion, { color: colors.text, fontSize: 13 * fontSizeScale }]}>{resp.justificacion}</Text>
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-            </ScrollView>
-          </SafeAreaView>
-        </Modal>
-      </SafeAreaView>
     );
   }
 

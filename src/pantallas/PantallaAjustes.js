@@ -66,28 +66,6 @@ export default function PantallaAjustes({ navigation }) {
         </View>
       </ScrollView>
 
-      {/* BARRA DE NAVEGACIÓN INFERIOR */}
-      <View style={[estilos.barraNavegacion, { backgroundColor: colors.card, borderTopColor: colors.border }]}>
-        <TouchableOpacity style={estilos.itemNav} onPress={() => navigation.replace('PantallaPrincipal')}>
-          <Ionicons name="home-outline" size={24} color={colors.iconSecondary} />
-          <Text style={[estilos.textoNav, { color: colors.iconSecondary }]}>Inicio</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={estilos.itemNav} onPress={() => navigation.replace('PantallaProgreso')}>
-          <Ionicons name="trending-up-outline" size={24} color={colors.iconSecondary} />
-          <Text style={[estilos.textoNav, { color: colors.iconSecondary }]}>Progreso</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={estilos.itemNav} onPress={() => navigation.replace('PantallaSimulacros')}>
-          <Ionicons name="book-outline" size={24} color={colors.iconSecondary} />
-          <Text style={[estilos.textoNav, { color: colors.iconSecondary }]}>Simulacros</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={estilos.itemNavActivo}>
-          <View style={[estilos.circuloNavActivo, { backgroundColor: primaryColor, shadowColor: primaryColor }]}>
-            <Ionicons name="settings" size={22} color="#FFF" />
-          </View>
-          <Text style={[estilos.textoNavActivo, { color: primaryColor }]}>Ajustes</Text>
-        </TouchableOpacity>
-      </View>
-      <RachaFlotante racha={7} />
     </SafeAreaView>
   );
 }
@@ -108,10 +86,5 @@ const estilos = StyleSheet.create({
   itemCerrarSesion: { borderBottomWidth: 0, marginTop: 8 },
   textoCerrarSesion: { flex: 1, fontWeight: '700' },
 
-  barraNavegacion: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 26 : 12, borderTopWidth: 1, shadowColor: '#000', shadowOffset: { width: 0, height: -5 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 15 },
-  itemNavActivo: { alignItems: 'center', justifyContent: 'center', minWidth: 70 },
-  circuloNavActivo: { width: 46, height: 46, borderRadius: 23, justifyContent: 'center', alignItems: 'center', marginBottom: 4, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.4, shadowRadius: 8, elevation: 6 },
-  textoNavActivo: { fontSize: 11, fontWeight: '700' },
-  itemNav: { alignItems: 'center', justifyContent: 'center', minWidth: 70 },
-  textoNav: { fontSize: 11, marginTop: 4, fontWeight: '500' }
+
 });
