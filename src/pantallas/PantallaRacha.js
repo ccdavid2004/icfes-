@@ -56,22 +56,30 @@ export default function PantallaRacha({ navigation }) {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      // Traemos TODOS los simulacros del usuario ordenados por fecha ascendente
+      // Traemos TODOS los simulacros y prácticas del usuario
       const { data: simulacros } = await supabase
         .from('resultados_simulacros')
         .select('creado_en')
-        .eq('usuario_id', user.id)
-        .order('creado_en', { ascending: true });
+        .eq('usuario_id', user.id);
 
-      if (!simulacros || simulacros.length === 0) {
+      const { data: practicas } = await supabase
+        .from('resultados_practicas')
+        .select('creado_en')
+        .eq('usuario_id', user.id);
+
+      const todosResultados = [...(simulacros || []), ...(practicas || [])].sort(
+        (a, b) => new Date(a.creado_en) - new Date(b.creado_en)
+      );
+
+      if (todosResultados.length === 0) {
         setCargando(false);
         return;
       }
 
-      setTotalSimulacros(simulacros.length);
+      setTotalSimulacros(simulacros ? simulacros.length : 0);
 
-      // Obtenemos los días únicos (sin repetir) en que hizo simulacros
-      const diasUnicos = [...new Set(simulacros.map(s => fechaAString(s.creado_en)))];
+      // Obtenemos los días únicos (sin repetir) en que hizo alguna actividad
+      const diasUnicos = [...new Set(todosResultados.map(s => fechaAString(s.creado_en)))];
 
       // ── CÁLCULO DE RACHA ACTUAL ──
       // Contamos hacia atrás desde hoy cuántos días consecutivos hay

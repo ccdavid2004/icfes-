@@ -266,28 +266,6 @@ export default function PantallaProgreso({ navigation }) {
         </SafeAreaView>
       </Modal>
 
-      {/* BARRA DE NAVEGACIÓN INFERIOR */}
-      <View style={[estilos.barraNavegacion, { backgroundColor: colors.card, borderTopColor: colors.border }]}>
-        <TouchableOpacity style={estilos.itemNav} onPress={() => navigation.replace('PantallaPrincipal')}>
-          <Ionicons name="home-outline" size={24} color={colors.iconSecondary} />
-          <Text style={[estilos.textoNav, { color: colors.iconSecondary }]}>Inicio</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={estilos.itemNavActivo}>
-          <View style={[estilos.circuloNavActivo, { backgroundColor: primaryColor, shadowColor: primaryColor }]}>
-            <Ionicons name="trending-up" size={22} color="#FFF" />
-          </View>
-          <Text style={[estilos.textoNavActivo, { color: primaryColor }]}>Progreso</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={estilos.itemNav} onPress={() => navigation.replace('PantallaSimulacros')}>
-          <Ionicons name="book-outline" size={24} color={colors.iconSecondary} />
-          <Text style={[estilos.textoNav, { color: colors.iconSecondary }]}>Simulacros</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={estilos.itemNav} onPress={() => navigation.replace('PantallaAjustes')}>
-          <Ionicons name="settings-outline" size={24} color={colors.iconSecondary} />
-          <Text style={[estilos.textoNav, { color: colors.iconSecondary }]}>Ajustes</Text>
-        </TouchableOpacity>
-      </View>
-      <RachaFlotante />
     </SafeAreaView>
   );
 }
@@ -354,10 +332,5 @@ const estilos = StyleSheet.create({
   cajaJustificacion: { flexDirection: 'row', backgroundColor: '#FFFBEB', padding: 12, borderRadius: 12, marginTop: 8 },
   textoJustificacion: { flex: 1, fontSize: 13, color: '#92400E', marginLeft: 8, lineHeight: 18 },
 
-  barraNavegacion: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', backgroundColor: '#FFF', paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 26 : 12, borderTopWidth: 1, borderTopColor: '#F3F4F6', shadowColor: '#000', shadowOffset: { width: 0, height: -5 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 15 },
-  itemNavActivo: { alignItems: 'center', justifyContent: 'center', minWidth: 70 },
-  circuloNavActivo: { width: 46, height: 46, borderRadius: 23, backgroundColor: '#4648d4', justifyContent: 'center', alignItems: 'center', marginBottom: 4 },
-  textoNavActivo: { fontSize: 11, color: '#4648d4', fontWeight: '700' },
-  itemNav: { alignItems: 'center', justifyContent: 'center', minWidth: 70 },
-  textoNav: { fontSize: 11, marginTop: 4, color: '#9CA3AF', fontWeight: '500' }
+
 });

@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Animated, PanResponder, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { Animated, PanResponder, Text, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../contextos/ThemeContext';
@@ -12,6 +12,7 @@ export default function RachaFlotante() {
 
   const panResponder = useRef(
     PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_, gestureState) => {
         return Math.abs(gestureState.dx) > 5 || Math.abs(gestureState.dy) > 5;
       },
@@ -23,17 +24,15 @@ export default function RachaFlotante() {
         estaArrastrando.current = true;
         Animated.event([null, { dx: pan.x, dy: pan.y }], { useNativeDriver: false })(evt, gestureState);
       },
-      onPanResponderRelease: () => {
+      onPanResponderRelease: (evt, gestureState) => {
         pan.flattenOffset();
+        // Si el usuario soltó y casi no movió el botón, se considera un clic (tap)
+        if (Math.abs(gestureState.dx) < 5 && Math.abs(gestureState.dy) < 5) {
+          navigation.navigate('PantallaRacha');
+        }
       }
     })
   ).current;
-
-  const handlePress = () => {
-    if (!estaArrastrando.current) {
-      navigation.navigate('PantallaRacha');
-    }
-  };
 
   return (
     <Animated.View
@@ -44,10 +43,10 @@ export default function RachaFlotante() {
       ]}
       {...panResponder.panHandlers}
     >
-      <TouchableOpacity activeOpacity={0.85} onPress={handlePress} style={estilos.boton}>
+      <View style={estilos.boton}>
         <Ionicons name="flame" size={24} color={primaryColor} />
         <Text style={[estilos.textoRacha, { color: primaryColor, fontSize: 16 * fontSizeScale }]}>{rachaActual}</Text>
-      </TouchableOpacity>
+      </View>
     </Animated.View>
   );
 }

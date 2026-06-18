@@ -9,7 +9,17 @@ import { LinearGradient } from 'expo-linear-gradient';
 import CelebracionMeta from '../componentes/CelebracionMeta';
 import BotonesOpciones from '../componentes/BotonesOpciones';
 import ImagenZoom from '../componentes/ImagenZoom';
-import { obtenerPreguntasSimulacro } from '../servicios/cachePreguntas';
+import { obtenerPreguntasSimulacroSincrono } from '../servicios/cachePreguntas';
+
+// Mezcla un array aleatoriamente (Fisher-Yates)
+const mezclarArray = (array) => {
+  const copia = [...array];
+  for (let i = copia.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copia[i], copia[j]] = [copia[j], copia[i]];
+  }
+  return copia;
+};
 
 export default function MotorSimulacro({ route, navigation }) {
   // Recibimos parámetros de la pantalla anterior (nivel, cantidad de preguntas, etc.)
@@ -18,8 +28,11 @@ export default function MotorSimulacro({ route, navigation }) {
   const tiempoMinutos = route.params?.tiempo || 5; 
   const nivelSimulacro = route.params?.nivel || 'Fácil'; // <-- ASEGÚRATE DE TENER ESTA LÍNEA
 
-  const [preguntas, setPreguntas] = useState([]);
-  const [cargando, setCargando] = useState(true);
+  const [preguntas, setPreguntas] = useState(() => {
+    const cacheadas = obtenerPreguntasSimulacroSincrono();
+    return mezclarArray(cacheadas).slice(0, cantidadPreguntas);
+  });
+  const [cargando, setCargando] = useState(preguntas.length === 0);
   
   // Estados del examen
   const [indiceActual, setIndiceActual] = useState(0);
@@ -36,7 +49,17 @@ export default function MotorSimulacro({ route, navigation }) {
   const [puntajeFinal, setPuntajeFinal] = useState(0);
 
   useEffect(() => {
-    cargarPreguntas();
+    // Cargamos el puntaje meta de fondo (no bloquea el inicio del examen)
+    const cargarMeta = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const { data: userData } = await supabase.from('usuarios').select('puntaje_meta').eq('id', user.id).maybeSingle();
+        if (userData && userData.puntaje_meta) {
+          setPuntajeMeta(userData.puntaje_meta);
+        }
+      }
+    };
+    cargarMeta();
   }, []);
 
   // Efecto para el temporizador
@@ -55,41 +78,7 @@ export default function MotorSimulacro({ route, navigation }) {
     return () => clearInterval(timer);
   }, [tiempoRestante, cargando, examenTerminado]);
 
-  // Mezcla un array aleatoriamente (Fisher-Yates)
-  const mezclarArray = (array) => {
-    const copia = [...array];
-    for (let i = copia.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copia[i], copia[j]] = [copia[j], copia[i]];
-    }
-    return copia;
-  };
 
-  const cargarPreguntas = async () => {
-    try {
-      // 1. Obtener meta del usuario
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { data: userData } = await supabase.from('usuarios').select('puntaje_meta').eq('id', user.id).maybeSingle();
-        if (userData && userData.puntaje_meta) {
-          setPuntajeMeta(userData.puntaje_meta);
-        }
-      }
-
-      // 2. Traer el pool de preguntas desde la memoria caché (precargadas)
-      const data = await obtenerPreguntasSimulacro();
-
-      if (!data) throw new Error("No se pudieron cargar las preguntas");
-
-      // 3. Mezclar aleatoriamente y tomar solo las necesarias
-      const mezcladas = mezclarArray(data).slice(0, cantidadPreguntas);
-      setPreguntas(mezcladas);
-    } catch (error) {
-      console.log('Error cargando preguntas:', error.message);
-    } finally {
-      setCargando(false);
-    }
-  };
 
   const formatearTiempo = (segundos) => {
     const mins = Math.floor(segundos / 60);
@@ -168,7 +157,15 @@ const finalizarExamen = async (respuestasFinales = respuestasUsuario) => {
     }
 
     setCargando(false);
-    setExamenTerminado(true);
+    
+    // Navegar a la nueva Pantalla de Resultados
+    navigation.replace('PantallaResultados', { 
+      puntajeIcfes, 
+      correctas, 
+      total: preguntas.length, 
+      tipo: 'Simulacro',
+      nivel: nivelSimulacro 
+    });
   };
   const calcularPuntaje = (respuestasFinales = respuestasUsuario) => {
     let correctas = 0;
@@ -202,36 +199,7 @@ const finalizarExamen = async (respuestasFinales = respuestasUsuario) => {
     );
   }
 
-  // PANTALLA DE RESULTADOS (Cuando termina el examen)
-  if (examenTerminado) {
-    const correctas = calcularPuntaje();
-    return (
-      <>
-      <SafeAreaView style={estilos.areaSegura}>
-        <View style={estilos.pantallaCentrada}>
-          <Ionicons name="trophy" size={80} color="#F59E0B" />
-          <Text style={estilos.tituloTerminado}>¡Simulacro Finalizado!</Text>
-          <Text style={estilos.textoTerminado}>
-            Respondiste correctamente <Text style={{fontWeight: '900', color: '#10B981'}}>{correctas}</Text> de {preguntas.length} preguntas.
-          </Text>
-          
-          <TouchableOpacity 
-            style={estilos.btnVolver} 
-            onPress={() => navigation.replace('PantallaPrincipal')}
-          >
-            <Text style={estilos.textoBtnVolver}>Regresar al Inicio</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
-      <CelebracionMeta 
-        visible={mostrarCelebracion} 
-        onClose={() => setMostrarCelebracion(false)} 
-        puntaje={puntajeFinal} 
-        meta={puntajeMeta} 
-      />
-    </>
-    );
-  }
+
 
   // PANTALLA DEL EXAMEN ACTIVO
   const preguntaActiva = preguntas[indiceActual];
