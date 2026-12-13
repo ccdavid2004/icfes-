@@ -27,6 +27,8 @@
       }
     },
     "web": {
+      "bundler": "metro",
+      "output": "single",
       "favicon": "./assets/favicon-v2.png"
     },
     "plugins": [
