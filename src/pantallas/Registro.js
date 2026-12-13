@@ -20,13 +20,28 @@ export default function Registro({ navigation }) {
     setCargando(true);
     
     try {
-      // 1. Intentamos el registro
+      const nombreLimpio = nombre.trim();
+      const apellidoLimpio = apellido.trim();
+      const correoLimpio = correo.trim().toLowerCase();
+
+      const emailRedirectTo =
+        Platform.OS === 'web' && typeof window !== 'undefined'
+          ? window.location.origin
+          : 'icfesapp://';
+
+      // 1. Registro en Supabase Auth con metadatos para trigger seguro en auth.users
       const { data: datosAuth, error: errorAuth } = await supabase.auth.signUp({
-        email: correo,
+        email: correoLimpio,
         password: contrasena,
+        options: {
+          data: {
+            nombre: nombreLimpio,
+            apellido: apellidoLimpio,
+          },
+          emailRedirectTo,
+        },
       });
 
-      // Si el error es que ya existe, lo capturamos amablemente
       if (errorAuth) {
         if (errorAuth.message === 'User already registered') {
           throw new Error('Este correo ya está registrado. Intenta iniciar sesión.');
@@ -34,24 +49,32 @@ export default function Registro({ navigation }) {
         throw errorAuth;
       }
 
-      // 2. Insertamos en la tabla solo si Auth fue exitoso
-      if (datosAuth.user) {
+      // 2. Si hay sesión activa (sin confirmación obligatoria), sincronizar perfil sin duplicar
+      if (datosAuth?.user && datosAuth?.session) {
         const { error: errorTabla } = await supabase
           .from('usuarios')
-          .insert([{ 
-            id: datosAuth.user.id, 
-            nombre: nombre, 
-            apellido: apellido, 
-            correo: correo 
-          }]);
+          .upsert(
+            [{
+              id: datosAuth.user.id,
+              nombre: nombreLimpio,
+              apellido: apellidoLimpio,
+              correo: correoLimpio,
+            }],
+            { onConflict: 'id', ignoreDuplicates: true }
+          );
 
         if (errorTabla) {
-          // Si falla la inserción en la tabla, borramos el usuario creado en Auth para no dejar "huérfanos"
-          await supabase.auth.signOut();
           throw new Error('Error al guardar datos de usuario. Intenta de nuevo.');
         }
 
         Alert.alert('¡Excelente!', 'Cuenta creada correctamente.');
+        navigation.navigate('InicioSesion');
+      } else if (datosAuth?.user) {
+        // Confirmación de correo activa: el trigger en auth.users ya creó el perfil
+        Alert.alert(
+          'Confirma tu correo',
+          'Cuenta creada. Revisa tu bandeja de entrada para confirmar tu correo antes de iniciar sesión.'
+        );
         navigation.navigate('InicioSesion');
       }
     } catch (error) {

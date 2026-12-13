@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet } from 'reac
 import { supabase } from '../servicios/supabase';
 import { colores } from '../tema/colores';
 
-export default function RestablecerContrasena({ navigation }) {
+export default function RestablecerContrasena({ navigation, onPasswordUpdated }) {
   const [nuevaContrasena, setNuevaContrasena] = useState('');
   const [cargando, setCargando] = useState(false);
 
@@ -23,7 +23,11 @@ export default function RestablecerContrasena({ navigation }) {
       Alert.alert('Error', error.message);
     } else {
       Alert.alert('¡Éxito!', 'Contraseña actualizada correctamente.');
-      navigation.navigate('InicioSesion');
+      if (typeof onPasswordUpdated === 'function') {
+        onPasswordUpdated();
+      } else {
+        await supabase.auth.signOut();
+      }
     }
     setCargando(false);
   };

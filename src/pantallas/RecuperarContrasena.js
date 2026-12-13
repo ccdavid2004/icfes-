@@ -18,10 +18,15 @@ export default function RecuperarContrasena({ navigation }) {
     setCargando(true);
     
     try {
+      const redirectTo =
+        Platform.OS === 'web' && typeof window !== 'undefined'
+          ? `${window.location.origin}/restablecer-password`
+          : 'icfesapp://restablecer-password';
+
       // Llamada real al servicio de Auth de Supabase
-     const { error } = await supabase.auth.resetPasswordForEmail(correo.trim(), {
-  redirectTo: 'icfesapp://restablecer-password', 
-});
+      const { error } = await supabase.auth.resetPasswordForEmail(correo.trim(), {
+        redirectTo,
+      });
       
 
       if (error) throw error;
