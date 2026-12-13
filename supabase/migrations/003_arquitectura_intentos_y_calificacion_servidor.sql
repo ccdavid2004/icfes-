@@ -5,6 +5,15 @@
 
 BEGIN;
 
+-- Asegurar columnas de trazabilidad antes de crear RPCs (compatible con Fase 1 Aditiva sin 002)
+ALTER TABLE public.resultados_simulacros
+    ADD COLUMN IF NOT EXISTS validado_servidor boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS intento_id uuid;
+
+ALTER TABLE public.resultados_practicas
+    ADD COLUMN IF NOT EXISTS validado_servidor boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS intento_id uuid;
+
 CREATE TABLE IF NOT EXISTS public.intentos_evaluacion (
     id uuid DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY,
     usuario_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
