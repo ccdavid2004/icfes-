@@ -4,6 +4,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingVi
 import { Ionicons } from '@expo/vector-icons';
 import { colores } from '../tema/colores';
 import { supabase } from '../servicios/supabase';
+import { mostrarAlerta } from '../servicios/alerta';
 
 export default function InicioSesion({ navigation }) {
   const [correo, setCorreo] = useState('');
@@ -14,25 +15,25 @@ export default function InicioSesion({ navigation }) {
 
   const manejarInicioSesion = async () => {
     if (!correo || !contrasena) {
-      Alert.alert('Error', 'Por favor ingresa tu correo y contraseña.');
+      mostrarAlerta('Error', 'Por favor ingresa tu correo y contraseña.');
       return;
     }
 
     setCargando(true);
     
     const { error } = await supabase.auth.signInWithPassword({
-      email: correo,
+      email: correo.trim(),
       password: contrasena,
     });
 
     setCargando(false);
 
     if (error) {
-      Alert.alert('Acceso Denegado', 'Correo o contraseña incorrectos.');
+      mostrarAlerta('Acceso Denegado', 'Correo o contraseña incorrectos.');
       return; 
     }
 
-    Alert.alert('¡Bienvenido!', 'Has iniciado sesión correctamente.');
+    mostrarAlerta('¡Bienvenido!', 'Has iniciado sesión correctamente.');
     // navigation.navigate('PantallaPrincipal'); 
   };
 

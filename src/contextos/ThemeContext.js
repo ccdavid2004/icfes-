@@ -75,8 +75,10 @@ export const ThemeProvider = ({ children }) => {
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || !session) {
         setRachaActual(0);
-      } else if (event === 'SIGNED_IN') {
-        calcularRacha();
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        setTimeout(() => {
+          calcularRacha();
+        }, 0);
       }
     });
 

@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Platform, ScrollVi
 import { Ionicons } from '@expo/vector-icons';
 import { colores } from '../tema/colores';
 import { supabase } from '../servicios/supabase';
+import { mostrarAlerta } from '../servicios/alerta';
 
 export default function Registro({ navigation }) {
   const [nombre, setNombre] = useState('');
@@ -49,36 +50,41 @@ export default function Registro({ navigation }) {
         throw errorAuth;
       }
 
-      // 2. Si hay sesión activa (sin confirmación obligatoria), sincronizar perfil sin duplicar
+      // 2. Si hay sesión activa, verificar que el trigger creó el perfil (sin upsert residual)
       if (datosAuth?.user && datosAuth?.session) {
-        const { error: errorTabla } = await supabase
+        const { data: perfilExistente } = await supabase
           .from('usuarios')
-          .upsert(
-            [{
+          .select('id')
+          .eq('id', datosAuth.user.id)
+          .maybeSingle();
+
+        if (!perfilExistente) {
+          const { error: errorTabla } = await supabase
+            .from('usuarios')
+            .insert([{
               id: datosAuth.user.id,
               nombre: nombreLimpio,
               apellido: apellidoLimpio,
               correo: correoLimpio,
-            }],
-            { onConflict: 'id', ignoreDuplicates: true }
-          );
+            }]);
 
-        if (errorTabla) {
-          throw new Error('Error al guardar datos de usuario. Intenta de nuevo.');
+          if (errorTabla) {
+            throw new Error('Error al guardar datos de usuario. Intenta de nuevo.');
+          }
         }
 
-        Alert.alert('¡Excelente!', 'Cuenta creada correctamente.');
+        mostrarAlerta('¡Excelente!', 'Cuenta creada correctamente.');
         navigation.navigate('InicioSesion');
       } else if (datosAuth?.user) {
         // Confirmación de correo activa: el trigger en auth.users ya creó el perfil
-        Alert.alert(
+        mostrarAlerta(
           'Confirma tu correo',
           'Cuenta creada. Revisa tu bandeja de entrada para confirmar tu correo antes de iniciar sesión.'
         );
         navigation.navigate('InicioSesion');
       }
     } catch (error) {
-      Alert.alert('Error de Registro', error.message);
+      mostrarAlerta('Error de Registro', error.message);
     } finally {
       setCargando(false);
     }
