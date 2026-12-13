@@ -32,7 +32,12 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "test:syntax": "node tests/syntax-check.mjs",
+    "test:security": "python tests/security-suite.py",
+    "test:e2e": "python tests/e2e-web.spec.py",
+    "build:web": "npx expo export --platform web",
+    "audit:deps": "npm audit --omit=dev"
   },
   "private": true,
   "devDependencies": {
