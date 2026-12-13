@@ -9,7 +9,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../contextos/ThemeContext';
 import BotonesOpciones from '../componentes/BotonesOpciones';
 import ImagenZoom from '../componentes/ImagenZoom';
-import { obtenerPreguntasPorMateria, obtenerPreguntasMateriaSincrono } from '../servicios/cachePreguntas';
+import {
+  iniciarIntentoPractica,
+  finalizarIntentoEvaluacion,
+} from '../servicios/cachePreguntas';
 
 // Mezcla un array aleatoriamente (Fisher-Yates)
 const mezclarArray = (array) => {
@@ -40,14 +43,9 @@ export default function MotorMateria({ route, navigation }) {
   const config = CONFIG_MATERIAS[materia] || CONFIG_MATERIAS['Lectura Crítica'];
   const colorMateria = config.gradiente[0];
 
-  const [preguntas, setPreguntas] = useState(() => {
-    // Inicialización SÍNCRONA: tomamos las preguntas directamente de la memoria RAM
-    const cacheadas = obtenerPreguntasMateriaSincrono(config.supabaseNombre);
-    return mezclarArray(cacheadas).slice(0, TOTAL_PREGUNTAS);
-  });
-  
-  // Si ya tenemos preguntas, ya no estamos "cargando". La pantalla entra instantáneamente.
-  const [cargando, setCargando] = useState(preguntas.length === 0);
+  const [preguntas, setPreguntas] = useState([]);
+  const [intentoId, setIntentoId] = useState(null);
+  const [cargando, setCargando] = useState(true);
 
   // Estados del examen
   const [indiceActual, setIndiceActual] = useState(0);
@@ -62,6 +60,27 @@ export default function MotorMateria({ route, navigation }) {
 
   // Temporizador
   const [tiempoRestante, setTiempoRestante] = useState(TIEMPO_MINUTOS * 60);
+
+  useEffect(() => {
+    let activo = true;
+    const inicializarPractica = async () => {
+      try {
+        const intento = await iniciarIntentoPractica({
+          materia: config.supabaseNombre,
+          cantidad: TOTAL_PREGUNTAS,
+        });
+        if (!activo) return;
+        setIntentoId(intento?.intento_id || null);
+        setPreguntas(Array.isArray(intento?.preguntas) ? intento.preguntas : []);
+      } catch (error) {
+        console.log('Error iniciando práctica:', error.message);
+      } finally {
+        if (activo) setCargando(false);
+      }
+    };
+    inicializarPractica();
+    return () => { activo = false; };
+  }, [config.supabaseNombre]);
 
   useEffect(() => {
     if (cargando || examenTerminado || preguntas.length === 0) return;
@@ -118,67 +137,36 @@ export default function MotorMateria({ route, navigation }) {
   };
 
   const finalizarPractica = async (respuestasFinales = respuestasUsuario) => {
+    if (examenTerminado || !intentoId) return;
+    setExamenTerminado(true);
     setCargando(true);
 
-    // Calcular puntaje
     let aciertos = 0;
-    const reporte = preguntas.map((p) => {
-      const seleccionada = respuestasFinales[p.id] || 'Ninguna';
-      let esCorrecta = false;
-      if (seleccionada !== 'Ninguna') {
-        const letraSeleccionada = seleccionada.trim().toUpperCase();
-        const correctaDB = String(p.respuesta_correcta || '').trim();
-        // Compara letra (Ej: 'A' === 'A') o si el texto de la opción seleccionada coincide con respuesta_correcta
-        const textoOpcionSeleccionada = p[`opcion_${letraSeleccionada.toLowerCase()}`] || '';
-        
-        esCorrecta = (letraSeleccionada === correctaDB.toUpperCase()) || 
-                     (textoOpcionSeleccionada.trim() !== '' && textoOpcionSeleccionada.trim().toLowerCase() === correctaDB.toLowerCase());
-      }
-      if (esCorrecta) aciertos++;
+    let puntajeCalculado = 0;
+    let total = preguntas.length;
 
-      return {
-        pregunta: p.texto_pregunta,
-        materia: p.materia,
-        correcta: p.respuesta_correcta,
-        seleccionada: seleccionada,
-        justificacion: p.justificacion
-      };
-    });
-
-    setCorrectas(aciertos);
-    setReporteDetallado(reporte);
-
-    // Guardar resultado como práctica (NO afecta el promedio ICFES)
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { error } = await supabase.from('resultados_practicas').insert({
-          usuario_id: user.id,
-          materia: config.supabaseNombre,
-          correctas: aciertos,
-          total_preguntas: preguntas.length,
-          detalle_respuestas: reporte,
-        });
-
-        if (error) {
-          console.log('Error insertando en supabase:', error);
-          alert('Error al guardar: Asegúrate de haber creado la tabla "resultados_practicas" en Supabase.');
-        }
-      }
+      const resultado = await finalizarIntentoEvaluacion({
+        intentoId,
+        respuestas: respuestasFinales,
+      });
+      aciertos = resultado?.correctas ?? 0;
+      puntajeCalculado = resultado?.puntaje_icfes ?? 0;
+      total = resultado?.total_preguntas ?? preguntas.length;
+      setCorrectas(aciertos);
+      setReporteDetallado(Array.isArray(resultado?.detalle_respuestas) ? resultado.detalle_respuestas : []);
     } catch (error) {
-      console.log('Error guardando práctica:', error.message);
-      alert('Error guardando práctica: ' + error.message);
+      console.log('Error finalizando práctica en servidor:', error.message);
+      alert('Error al guardar práctica en servidor: ' + error.message);
     }
 
     setCargando(false);
-    
-    // Navegar a la pantalla universal de resultados
-    const puntajeCalculado = Math.round((aciertos / preguntas.length) * 500);
-    navigation.replace('PantallaResultados', { 
-      puntajeIcfes: puntajeCalculado, 
-      correctas: aciertos, 
-      total: preguntas.length, 
-      tipo: materia 
+
+    navigation.replace('PantallaResultados', {
+      puntajeIcfes: puntajeCalculado,
+      correctas: aciertos,
+      total,
+      tipo: materia
     });
   };
 
