@@ -36,7 +36,7 @@
     "test:syntax": "node tests/syntax-check.mjs",
     "test:security": "python tests/security-suite.py",
     "test:e2e": "python tests/e2e-web.spec.py",
-    "build:web": "npx expo export --platform web",
+    "build:web": "npx expo export --platform web && node scripts/fix-web-fonts.mjs",
     "audit:deps": "npm audit --omit=dev"
   },
   "private": true,
