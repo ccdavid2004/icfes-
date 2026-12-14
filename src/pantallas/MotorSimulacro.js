@@ -9,7 +9,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import CelebracionMeta from '../componentes/CelebracionMeta';
 import BotonesOpciones from '../componentes/BotonesOpciones';
 import ImagenZoom from '../componentes/ImagenZoom';
-import { obtenerPreguntasSimulacroSincrono } from '../servicios/cachePreguntas';
+import {
+  iniciarIntentoSimulacro,
+  finalizarIntentoEvaluacion,
+} from '../servicios/cachePreguntas';
 
 // Mezcla un array aleatoriamente (Fisher-Yates)
 const mezclarArray = (array) => {
@@ -28,11 +31,9 @@ export default function MotorSimulacro({ route, navigation }) {
   const tiempoMinutos = route.params?.tiempo || 5; 
   const nivelSimulacro = route.params?.nivel || 'Fácil'; // <-- ASEGÚRATE DE TENER ESTA LÍNEA
 
-  const [preguntas, setPreguntas] = useState(() => {
-    const cacheadas = obtenerPreguntasSimulacroSincrono();
-    return mezclarArray(cacheadas).slice(0, cantidadPreguntas);
-  });
-  const [cargando, setCargando] = useState(preguntas.length === 0);
+  const [preguntas, setPreguntas] = useState([]);
+  const [intentoId, setIntentoId] = useState(null);
+  const [cargando, setCargando] = useState(true);
   
   // Estados del examen
   const [indiceActual, setIndiceActual] = useState(0);
@@ -49,18 +50,37 @@ export default function MotorSimulacro({ route, navigation }) {
   const [puntajeFinal, setPuntajeFinal] = useState(0);
 
   useEffect(() => {
-    // Cargamos el puntaje meta de fondo (no bloquea el inicio del examen)
-    const cargarMeta = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { data: userData } = await supabase.from('usuarios').select('puntaje_meta').eq('id', user.id).maybeSingle();
-        if (userData && userData.puntaje_meta) {
-          setPuntajeMeta(userData.puntaje_meta);
+    let activo = true;
+    const inicializarSimulacro = async () => {
+      try {
+        const [{ data: { user } }, intento] = await Promise.all([
+          supabase.auth.getUser(),
+          iniciarIntentoSimulacro({ cantidad: cantidadPreguntas, nivel: nivelSimulacro }),
+        ]);
+
+        if (!activo) return;
+        setIntentoId(intento?.intento_id || null);
+        setPreguntas(Array.isArray(intento?.preguntas) ? intento.preguntas : []);
+
+        if (user) {
+          const { data: userData } = await supabase
+            .from('usuarios')
+            .select('puntaje_meta')
+            .eq('id', user.id)
+            .maybeSingle();
+          if (activo && userData && userData.puntaje_meta) {
+            setPuntajeMeta(userData.puntaje_meta);
+          }
         }
+      } catch (error) {
+        console.log('Error iniciando simulacro:', error.message);
+      } finally {
+        if (activo) setCargando(false);
       }
     };
-    cargarMeta();
-  }, []);
+    inicializarSimulacro();
+    return () => { activo = false; };
+  }, [cantidadPreguntas, nivelSimulacro]);
 
   // Efecto para el temporizador
   useEffect(() => {
@@ -118,65 +138,40 @@ export default function MotorSimulacro({ route, navigation }) {
   };
 
 const finalizarExamen = async (respuestasFinales = respuestasUsuario) => {
+    if (examenTerminado || !intentoId) return;
+    setExamenTerminado(true);
     setCargando(true);
-    const correctas = calcularPuntaje(respuestasFinales);
-    
-    const puntajeIcfes = Math.round((correctas / preguntas.length) * 500);
-    setPuntajeFinal(puntajeIcfes);
 
-    // Solo se activa si es el examen global ICFES
-    if (nivelSimulacro === 'ICFES' && puntajeIcfes >= puntajeMeta && puntajeIcfes > 0) {
-      setMostrarCelebracion(true);
-    }
-
-    const reporteDetallado = preguntas.map((p) => {
-      const seleccionada = respuestasFinales[p.id] || 'Ninguna';
-      return {
-        pregunta: p.texto_pregunta,
-        materia: p.materia,
-        correcta: p.respuesta_correcta,
-        seleccionada: seleccionada,
-        justificacion: p.justificacion
-      };
-    });
+    let correctas = 0;
+    let puntajeIcfes = 0;
+    let total = preguntas.length;
 
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        await supabase.from('resultados_simulacros').insert({
-          usuario_id: user.id,
-          puntaje_icfes: puntajeIcfes,
-          correctas: correctas,
-          total_preguntas: preguntas.length,
-          detalle_respuestas: reporteDetallado,
-          nivel: nivelSimulacro // <-- ¡AQUÍ GUARDAMOS EL NIVEL!
-        });
+      const resultado = await finalizarIntentoEvaluacion({
+        intentoId,
+        respuestas: respuestasFinales,
+      });
+      correctas = resultado?.correctas ?? 0;
+      puntajeIcfes = resultado?.puntaje_icfes ?? 0;
+      total = resultado?.total_preguntas ?? preguntas.length;
+      setPuntajeFinal(puntajeIcfes);
+
+      if (nivelSimulacro === 'ICFES' && puntajeIcfes >= puntajeMeta && puntajeIcfes > 0) {
+        setMostrarCelebracion(true);
       }
     } catch (error) {
-      console.log('Error al guardar resultado:', error.message);
+      console.log('Error al finalizar simulacro en servidor:', error.message);
     }
 
     setCargando(false);
-    
-    // Navegar a la nueva Pantalla de Resultados
-    navigation.replace('PantallaResultados', { 
-      puntajeIcfes, 
-      correctas, 
-      total: preguntas.length, 
+
+    navigation.replace('PantallaResultados', {
+      puntajeIcfes,
+      correctas,
+      total,
       tipo: 'Simulacro',
-      nivel: nivelSimulacro 
+      nivel: nivelSimulacro
     });
-  };
-  const calcularPuntaje = (respuestasFinales = respuestasUsuario) => {
-    let correctas = 0;
-    preguntas.forEach((preg) => {
-      const seleccionada = respuestasFinales[preg.id] || 'Ninguna';
-      if (seleccionada !== 'Ninguna' && 
-          seleccionada.trim().toUpperCase() === String(preg.respuesta_correcta || '').trim().toUpperCase()) {
-        correctas++;
-      }
-    });
-    return correctas;
   };
 
   if (cargando) {

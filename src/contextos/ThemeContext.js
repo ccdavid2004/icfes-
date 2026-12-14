@@ -71,6 +71,20 @@ export const ThemeProvider = ({ children }) => {
     };
     loadSettings();
     calcularRacha();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session) {
+        setRachaActual(0);
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        setTimeout(() => {
+          calcularRacha();
+        }, 0);
+      }
+    });
+
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
   }, []);
 
   const fechaAString = (date) => {

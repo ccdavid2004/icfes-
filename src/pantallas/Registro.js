@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Platform, ScrollVi
 import { Ionicons } from '@expo/vector-icons';
 import { colores } from '../tema/colores';
 import { supabase } from '../servicios/supabase';
+import { mostrarAlerta } from '../servicios/alerta';
 
 export default function Registro({ navigation }) {
   const [nombre, setNombre] = useState('');
@@ -20,13 +21,28 @@ export default function Registro({ navigation }) {
     setCargando(true);
     
     try {
-      // 1. Intentamos el registro
+      const nombreLimpio = nombre.trim();
+      const apellidoLimpio = apellido.trim();
+      const correoLimpio = correo.trim().toLowerCase();
+
+      const emailRedirectTo =
+        Platform.OS === 'web' && typeof window !== 'undefined'
+          ? window.location.origin
+          : 'icfesapp://';
+
+      // 1. Registro en Supabase Auth con metadatos para trigger seguro en auth.users
       const { data: datosAuth, error: errorAuth } = await supabase.auth.signUp({
-        email: correo,
+        email: correoLimpio,
         password: contrasena,
+        options: {
+          data: {
+            nombre: nombreLimpio,
+            apellido: apellidoLimpio,
+          },
+          emailRedirectTo,
+        },
       });
 
-      // Si el error es que ya existe, lo capturamos amablemente
       if (errorAuth) {
         if (errorAuth.message === 'User already registered') {
           throw new Error('Este correo ya está registrado. Intenta iniciar sesión.');
@@ -34,28 +50,41 @@ export default function Registro({ navigation }) {
         throw errorAuth;
       }
 
-      // 2. Insertamos en la tabla solo si Auth fue exitoso
-      if (datosAuth.user) {
-        const { error: errorTabla } = await supabase
+      // 2. Si hay sesión activa, verificar que el trigger creó el perfil (sin upsert residual)
+      if (datosAuth?.user && datosAuth?.session) {
+        const { data: perfilExistente } = await supabase
           .from('usuarios')
-          .insert([{ 
-            id: datosAuth.user.id, 
-            nombre: nombre, 
-            apellido: apellido, 
-            correo: correo 
-          }]);
+          .select('id')
+          .eq('id', datosAuth.user.id)
+          .maybeSingle();
 
-        if (errorTabla) {
-          // Si falla la inserción en la tabla, borramos el usuario creado en Auth para no dejar "huérfanos"
-          await supabase.auth.signOut();
-          throw new Error('Error al guardar datos de usuario. Intenta de nuevo.');
+        if (!perfilExistente) {
+          const { error: errorTabla } = await supabase
+            .from('usuarios')
+            .insert([{
+              id: datosAuth.user.id,
+              nombre: nombreLimpio,
+              apellido: apellidoLimpio,
+              correo: correoLimpio,
+            }]);
+
+          if (errorTabla) {
+            throw new Error('Error al guardar datos de usuario. Intenta de nuevo.');
+          }
         }
 
-        Alert.alert('¡Excelente!', 'Cuenta creada correctamente.');
+        mostrarAlerta('¡Excelente!', 'Cuenta creada correctamente.');
+        navigation.navigate('InicioSesion');
+      } else if (datosAuth?.user) {
+        // Confirmación de correo activa: el trigger en auth.users ya creó el perfil
+        mostrarAlerta(
+          'Confirma tu correo',
+          'Cuenta creada. Revisa tu bandeja de entrada para confirmar tu correo antes de iniciar sesión.'
+        );
         navigation.navigate('InicioSesion');
       }
     } catch (error) {
-      Alert.alert('Error de Registro', error.message);
+      mostrarAlerta('Error de Registro', error.message);
     } finally {
       setCargando(false);
     }

@@ -1,16 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet } from 'react-native';
 import { supabase } from '../servicios/supabase';
+import { mostrarAlerta } from '../servicios/alerta';
 import { colores } from '../tema/colores';
 
-export default function RestablecerContrasena({ navigation }) {
+export default function RestablecerContrasena({ navigation, onPasswordUpdated }) {
   const [nuevaContrasena, setNuevaContrasena] = useState('');
   const [cargando, setCargando] = useState(false);
 
   // Esta función es la que realmente cambia la contraseña en Supabase
   const actualizarContrasena = async () => {
     if (nuevaContrasena.length < 6) {
-      Alert.alert('Error', 'La contraseña debe tener al menos 6 caracteres.');
+      mostrarAlerta('Error', 'La contraseña debe tener al menos 6 caracteres.');
       return;
     }
 
@@ -20,10 +21,14 @@ export default function RestablecerContrasena({ navigation }) {
     const { error } = await supabase.auth.updateUser({ password: nuevaContrasena });
     
     if (error) {
-      Alert.alert('Error', error.message);
+      mostrarAlerta('Error', error.message);
     } else {
-      Alert.alert('¡Éxito!', 'Contraseña actualizada correctamente.');
-      navigation.navigate('InicioSesion');
+      mostrarAlerta('¡Éxito!', 'Contraseña actualizada correctamente.');
+      if (typeof onPasswordUpdated === 'function') {
+        onPasswordUpdated();
+      } else {
+        await supabase.auth.signOut();
+      }
     }
     setCargando(false);
   };

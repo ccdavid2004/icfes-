@@ -88,19 +88,18 @@ export default function PantallaOnboarding({ navigation }) {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        // AQUÍ ESTÁ LA MAGIA: upsert() en lugar de update()
         const { error } = await supabase
           .from('usuarios')
-          .upsert({
-            id: user.id, // ¡Obligatorio pasarle el ID del usuario!
+          .update({
             carrera_meta: carrera,
             universidad_meta: universidad,
-            puntaje_meta: parseInt(puntaje),
-            onboarding_completado: true 
-          });
+            puntaje_meta: parseInt(puntaje, 10),
+            onboarding_completado: true
+          })
+          .eq('id', user.id);
 
         if (error) throw error;
-        navigation.replace('PantallaPrincipal'); 
+        navigation.replace('PantallaPrincipal');
       }
     } catch (error) {
       console.log('Error guardando onboarding:', error.message);

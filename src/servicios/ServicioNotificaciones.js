@@ -11,17 +11,20 @@ const NOTIF_KEYS = {
   BIENVENIDA_ENVIADA: 'notif_bienvenida_enviada',
 };
 
-// Configurar cómo se muestran las notificaciones cuando la app está abierta
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
+// Configurar cómo se muestran las notificaciones cuando la app está abierta (solo móvil)
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+}
 
 // ─── PERMISOS ───
 export const solicitarPermisos = async () => {
+  if (Platform.OS === 'web') return false;
   const { status: existente } = await Notifications.getPermissionsAsync();
   let permisoFinal = existente;
 
@@ -50,6 +53,7 @@ export const solicitarPermisos = async () => {
 
 // ─── NOTIFICACIÓN DE BIENVENIDA ───
 export const enviarBienvenida = async (nombreUsuario) => {
+  if (Platform.OS === 'web') return;
   try {
     // Verificar si ya se envió
     const yaEnviada = await AsyncStorage.getItem(NOTIF_KEYS.BIENVENIDA_ENVIADA);
@@ -77,6 +81,7 @@ export const enviarBienvenida = async (nombreUsuario) => {
 
 // ─── RECORDATORIO DIARIO DE RACHA ───
 export const programarRecordatorioRacha = async (hora = 20, minuto = 0) => {
+  if (Platform.OS === 'web') return;
   try {
     // Cancelar cualquier recordatorio previo de racha antes de programar uno nuevo
     await cancelarRecordatorioRacha();
@@ -107,6 +112,7 @@ export const programarRecordatorioRacha = async (hora = 20, minuto = 0) => {
 };
 
 export const cancelarRecordatorioRacha = async () => {
+  if (Platform.OS === 'web') return;
   try {
     await Notifications.cancelScheduledNotificationAsync('recordatorio-racha-diario');
     await AsyncStorage.setItem(NOTIF_KEYS.RECORDATORIO_ACTIVO, 'false');

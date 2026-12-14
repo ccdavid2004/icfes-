@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Platform, ScrollVi
 import { Ionicons } from '@expo/vector-icons';
 import { colores } from '../tema/colores';
 import { supabase } from '../servicios/supabase';
+import { mostrarAlerta } from '../servicios/alerta';
 
 export default function RecuperarContrasena({ navigation }) {
   const [correo, setCorreo] = useState('');
@@ -11,27 +12,32 @@ export default function RecuperarContrasena({ navigation }) {
 
   const manejarRecuperacion = async () => {
     if (!correo) {
-      Alert.alert('Error', 'Por favor ingresa tu correo electrónico.');
+      mostrarAlerta('Error', 'Por favor ingresa tu correo electrónico.');
       return;
     }
 
     setCargando(true);
     
     try {
+      const redirectTo =
+        Platform.OS === 'web' && typeof window !== 'undefined'
+          ? `${window.location.origin}/restablecer-password`
+          : 'icfesapp://restablecer-password';
+
       // Llamada real al servicio de Auth de Supabase
-     const { error } = await supabase.auth.resetPasswordForEmail(correo.trim(), {
-  redirectTo: 'icfesapp://restablecer-password', 
-});
+      const { error } = await supabase.auth.resetPasswordForEmail(correo.trim(), {
+        redirectTo,
+      });
       
 
       if (error) throw error;
 
       // Si todo sale bien, actualizamos el estado
       setEnviado(true);
-      Alert.alert('¡Éxito!', 'Se ha enviado un enlace de recuperación a tu correo.');
+      mostrarAlerta('¡Éxito!', 'Se ha enviado un enlace de recuperación a tu correo.');
       
     } catch (error) {
-      Alert.alert('Error', error.message);
+      mostrarAlerta('Error', error.message);
     } finally {
       setCargando(false);
     }

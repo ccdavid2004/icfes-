@@ -29,13 +29,14 @@ import PantallaOnboarding from './src/pantallas/PantallaOnboarding';
 import NavegacionPrincipal from './src/navegacion/NavegacionPrincipal';
 
 import { ThemeProvider, useTheme } from './src/contextos/ThemeContext';
+import { limpiarCachePreguntas } from './src/servicios/cachePreguntas';
 import { solicitarPermisos, enviarBienvenida, obtenerPreferencias, programarRecordatorioRacha } from './src/servicios/ServicioNotificaciones';
 
 const Stack = createNativeStackNavigator();
 
 // Configuración original de Deep Linking que tenías
 const linking = {
-  prefixes: ['icfesapp://'],
+  prefixes: ['icfesapp://', Linking.createURL('/')],
   config: {
     screens: {
       RestablecerContrasena: 'restablecer-password',
@@ -47,35 +48,62 @@ function AppContent() {
   const { animationsEnabled } = useTheme();
   const [sesion, setSesion] = useState(null);
   const [cargando, setCargando] = useState(true);
+  const [recuperacionContrasena, setRecuperacionContrasena] = useState(false);
 
   // Nuevo estado para saber si ya llenó sus metas
   const [onboardingCompletado, setOnboardingCompletado] = useState(false);
 
   useEffect(() => {
-    // 1. Al abrir la app, buscar si hay una sesión guardada
+    // 1. Al abrir la app, buscar si hay una sesión guardada y validar expiración
     const verificarSesionInicial = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      setSesion(session);
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error) {
+          await supabase.auth.signOut();
+          setSesion(null);
+          setOnboardingCompletado(false);
+          setCargando(false);
+          return;
+        }
+        setSesion(session);
 
-      if (session) {
-        // Si hay sesión, validamos si ya hizo el onboarding
-        await verificarOnboarding(session.user.id);
-      } else {
+        if (session) {
+          await verificarOnboarding(session.user.id);
+        } else {
+          setOnboardingCompletado(false);
+          setCargando(false);
+        }
+      } catch (_err) {
+        setSesion(null);
+        setOnboardingCompletado(false);
         setCargando(false);
       }
     };
 
     verificarSesionInicial();
 
-    // 2. Escuchar en tiempo real si el usuario inicia o cierra sesión
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (_event, sessionActiva) => {
-      setSesion(sessionActiva);
+    // 2. Escuchar en tiempo real cambios de sesión, renovación de tokens y recuperación
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, sessionActiva) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setSesion(sessionActiva);
+        setRecuperacionContrasena(true);
+        setCargando(false);
+        return;
+      }
 
-      if (sessionActiva) {
+      if (event === 'SIGNED_OUT' || !sessionActiva) {
+        limpiarCachePreguntas();
+        setSesion(null);
+        setOnboardingCompletado(false);
+        setRecuperacionContrasena(false);
+        setCargando(false);
+        return;
+      }
+
+      setSesion(sessionActiva);
+      if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
         setCargando(true);
         await verificarOnboarding(sessionActiva.user.id);
-      } else {
-        setCargando(false);
       }
     });
 
@@ -91,13 +119,22 @@ function AppContent() {
         .from('usuarios')
         .select('onboarding_completado, nombre')
         .eq('id', userId)
-        .single();
+        .maybeSingle();
 
-      if (!error && data) {
-        setOnboardingCompletado(data.onboarding_completado);
+      if (error) {
+        if (error.code === 'PGRST301' || /jwt|token|expired/i.test(error.message || '')) {
+          await supabase.auth.signOut();
+          setSesion(null);
+          setOnboardingCompletado(false);
+          return;
+        }
+      }
 
-        // Inicializar notificaciones al entrar
+      if (data) {
+        setOnboardingCompletado(Boolean(data.onboarding_completado));
         inicializarNotificaciones(data.nombre);
+      } else {
+        setOnboardingCompletado(false);
       }
     } catch (error) {
       console.log('Error verificando onboarding:', error.message);
@@ -145,6 +182,21 @@ function AppContent() {
             <Stack.Screen name="Registro" component={Registro} />
             <Stack.Screen name="RecuperarContrasena" component={RecuperarContrasena} />
             <Stack.Screen name="RestablecerContrasena" component={RestablecerContrasena} />
+          </>
+        ) : recuperacionContrasena ? (
+          // FLUJO RECUPERACIÓN DE CONTRASEÑA CON SESIÓN TEMPORAL
+          <>
+            <Stack.Screen name="RestablecerContrasena">
+              {(props) => (
+                <RestablecerContrasena
+                  {...props}
+                  onPasswordUpdated={async () => {
+                    setRecuperacionContrasena(false);
+                    await supabase.auth.signOut();
+                  }}
+                />
+              )}
+            </Stack.Screen>
           </>
         ) : (
           // FLUJO 2 y 3: HAY SESIÓN
