@@ -54,19 +54,25 @@ function AppContent() {
   const [onboardingCompletado, setOnboardingCompletado] = useState(false);
 
   useEffect(() => {
-    // 1. Al abrir la app, buscar si hay una sesión guardada y validar expiración
+    let montado = true;
+
+    // 1. Al abrir o recargar la app, buscar si hay una sesión guardada y validar expiración
     const verificarSesionInicial = async () => {
       try {
         const { data: { session }, error } = await supabase.auth.getSession();
+        if (!montado) return;
+
         if (error) {
-          await supabase.auth.signOut();
-          setSesion(null);
-          setOnboardingCompletado(false);
-          setCargando(false);
+          await supabase.auth.signOut().catch(() => {});
+          if (montado) {
+            setSesion(null);
+            setOnboardingCompletado(false);
+            setCargando(false);
+          }
           return;
         }
-        setSesion(session);
 
+        setSesion(session);
         if (session) {
           await verificarOnboarding(session.user.id);
         } else {
@@ -74,16 +80,20 @@ function AppContent() {
           setCargando(false);
         }
       } catch (_err) {
-        setSesion(null);
-        setOnboardingCompletado(false);
-        setCargando(false);
+        if (montado) {
+          setSesion(null);
+          setOnboardingCompletado(false);
+          setCargando(false);
+        }
       }
     };
 
     verificarSesionInicial();
 
-    // 2. Escuchar en tiempo real cambios de sesión, renovación de tokens y recuperación
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, sessionActiva) => {
+    // 2. Escuchar cambios de sesión sin ejecutar consultas Supabase dentro del callback (evita deadlock de Web Locks)
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, sessionActiva) => {
+      if (!montado) return;
+
       if (event === 'PASSWORD_RECOVERY') {
         setSesion(sessionActiva);
         setRecuperacionContrasena(true);
@@ -100,14 +110,23 @@ function AppContent() {
         return;
       }
 
+      if (event === 'INITIAL_SESSION') {
+        return;
+      }
+
       setSesion(sessionActiva);
-      if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+      if (event === 'SIGNED_IN') {
         setCargando(true);
-        await verificarOnboarding(sessionActiva.user.id);
+        setTimeout(() => {
+          if (montado) {
+            verificarOnboarding(sessionActiva.user.id);
+          }
+        }, 0);
       }
     });
 
     return () => {
+      montado = false;
       authListener.subscription.unsubscribe();
     };
   }, []);

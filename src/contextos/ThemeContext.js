@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useContext } from 'react';
+import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../servicios/supabase';
@@ -49,8 +49,10 @@ export const ThemeProvider = ({ children }) => {
   
   const [isLoaded, setIsLoaded] = useState(false);
   const [rachaActual, setRachaActual] = useState(0);
+  const activeUserIdRef = useRef(null);
 
   useEffect(() => {
+    let montado = true;
     // Cargar ajustes guardados
     const loadSettings = async () => {
       try {
@@ -66,23 +68,28 @@ export const ThemeProvider = ({ children }) => {
       } catch (error) {
         console.warn('Error loading theme settings:', error);
       } finally {
-        setIsLoaded(true);
+        if (montado) setIsLoaded(true);
       }
     };
     loadSettings();
-    calcularRacha();
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT' || !session) {
+      if (!montado) return;
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        activeUserIdRef.current = null;
         setRachaActual(0);
-      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+      } else if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        activeUserIdRef.current = session.user.id;
         setTimeout(() => {
-          calcularRacha();
+          if (montado && activeUserIdRef.current === session.user.id) {
+            calcularRacha(session.user.id);
+          }
         }, 0);
       }
     });
 
     return () => {
+      montado = false;
       authListener.subscription.unsubscribe();
     };
   }, []);
@@ -95,20 +102,28 @@ export const ThemeProvider = ({ children }) => {
     return `${y}-${m}-${dia}`;
   };
 
-  const calcularRacha = async () => {
+  const calcularRacha = async (explicitUserId = null) => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      let userId = explicitUserId;
+      if (!userId) {
+        const { data: { session } } = await supabase.auth.getSession();
+        userId = session?.user?.id || null;
+      }
+      if (!userId || activeUserIdRef.current !== userId) return;
 
-      const { data: simulacros } = await supabase
+      const { data: simulacros, error: simError } = await supabase
         .from('resultados_simulacros')
         .select('creado_en')
-        .eq('usuario_id', user.id);
+        .eq('usuario_id', userId);
 
-      const { data: practicas } = await supabase
+      if (simError || activeUserIdRef.current !== userId) return;
+
+      const { data: practicas, error: pracError } = await supabase
         .from('resultados_practicas')
         .select('creado_en')
-        .eq('usuario_id', user.id);
+        .eq('usuario_id', userId);
+
+      if (pracError || activeUserIdRef.current !== userId) return;
 
       const todos = [...(simulacros || []), ...(practicas || [])];
       if (todos.length === 0) { setRachaActual(0); return; }
