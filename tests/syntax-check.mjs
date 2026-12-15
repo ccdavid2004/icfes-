@@ -43,3 +43,11 @@ for (const f of scanTargets) {
   }
 }
 console.log(`SECRET_SCAN_PASS: 0 private secrets in ${scanTargets.length} source/bundle files.`);
+
+// Regression guard: ImagenZoom must guard Platform.OS === 'web' before PinchGestureHandler
+const imagenZoomCode = fs.readFileSync(path.join(root, 'src', 'componentes', 'ImagenZoom.js'), 'utf8');
+if (!/Platform\.OS\s*===\s*'web'/.test(imagenZoomCode)) {
+  console.error("REGRESSION_FAIL: ImagenZoom.js must handle Platform.OS === 'web' before PinchGestureHandler.");
+  process.exit(1);
+}
+console.log('REGRESSION_PASS: ImagenZoom web guard verified.');

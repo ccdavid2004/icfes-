@@ -1,5 +1,5 @@
 import React, { useRef, memo } from 'react';
-import { Animated, View } from 'react-native';
+import { Animated, View, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import {
   PinchGestureHandler,
@@ -75,6 +75,19 @@ const ImagenZoom = memo(function ImagenZoom({ uri, style }) {
       offsetY.current += nativeEvent.translationY;
     }
   };
+
+  if (Platform.OS === 'web') {
+    return (
+      <View style={style}>
+        <Image
+          source={{ uri }}
+          style={{ width: '100%', height: '100%' }}
+          contentFit="contain"
+          cachePolicy="memory-disk"
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={style}>
