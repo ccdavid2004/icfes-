@@ -46,6 +46,7 @@ export default function MotorMateria({ route, navigation }) {
   const [preguntas, setPreguntas] = useState([]);
   const [intentoId, setIntentoId] = useState(null);
   const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState(null);
 
   // Estados del examen
   const [indiceActual, setIndiceActual] = useState(0);
@@ -61,26 +62,28 @@ export default function MotorMateria({ route, navigation }) {
   // Temporizador
   const [tiempoRestante, setTiempoRestante] = useState(TIEMPO_MINUTOS * 60);
 
-  useEffect(() => {
-    let activo = true;
-    const inicializarPractica = async () => {
-      try {
-        const intento = await iniciarIntentoPractica({
-          materia: config.supabaseNombre,
-          cantidad: TOTAL_PREGUNTAS,
-        });
-        if (!activo) return;
-        setIntentoId(intento?.intento_id || null);
-        setPreguntas(Array.isArray(intento?.preguntas) ? intento.preguntas : []);
-      } catch (error) {
-        console.log('Error iniciando práctica:', error.message);
-      } finally {
-        if (activo) setCargando(false);
-      }
-    };
-    inicializarPractica();
-    return () => { activo = false; };
+  const inicializarPractica = useCallback(async () => {
+    setCargando(true);
+    setErrorCarga(null);
+    try {
+      const intento = await iniciarIntentoPractica({
+        materia: config.supabaseNombre,
+        cantidad: TOTAL_PREGUNTAS,
+      });
+      setIntentoId(intento?.intento_id || null);
+      setPreguntas(Array.isArray(intento?.preguntas) ? intento.preguntas : []);
+    } catch (error) {
+      console.log('Error iniciando práctica:', error.message);
+      setErrorCarga(error?.message || 'No se pudo cargar la práctica.');
+      setPreguntas([]);
+    } finally {
+      setCargando(false);
+    }
   }, [config.supabaseNombre]);
+
+  useEffect(() => {
+    inicializarPractica();
+  }, [inicializarPractica]);
 
   useEffect(() => {
     if (cargando || examenTerminado || preguntas.length === 0) return;
@@ -178,6 +181,36 @@ export default function MotorMateria({ route, navigation }) {
         <Text style={{ marginTop: 12, color: colors.textSecondary, fontSize: 14 * fontSizeScale }}>
           Preparando práctica de {materia}...
         </Text>
+      </View>
+    );
+  }
+
+  // ─── ERROR DE CARGA ───
+  if (errorCarga) {
+    return (
+      <View style={[estilos.pantallaCentrada, { backgroundColor: colors.background }]}>
+        <View style={[estilos.iconoVacio, { backgroundColor: colorMateria + '15' }]}>
+          <Ionicons name="alert-circle-outline" size={48} color="#EF4444" />
+        </View>
+        <Text style={[estilos.tituloVacio, { color: colors.text, fontSize: 22 * fontSizeScale }]}>
+          No se pudo iniciar la práctica
+        </Text>
+        <Text style={[estilos.textoVacio, { color: colors.textSecondary, fontSize: 15 * fontSizeScale }]}>
+          {errorCarga}
+        </Text>
+        <TouchableOpacity 
+          onPress={inicializarPractica} 
+          style={[estilos.btnVolverVacio, { backgroundColor: colorMateria, marginBottom: 12 }]}
+        >
+          <Ionicons name="refresh" size={18} color="#FFF" />
+          <Text style={[estilos.textoBtnVolverVacio, { fontSize: 15 * fontSizeScale }]}>Reintentar</Text>
+        </TouchableOpacity>
+        <TouchableOpacity 
+          onPress={() => navigation.goBack()} 
+          style={{ paddingVertical: 8 }}
+        >
+          <Text style={{ color: colors.textSecondary, fontWeight: '600', fontSize: 14 * fontSizeScale }}>Volver</Text>
+        </TouchableOpacity>
       </View>
     );
   }

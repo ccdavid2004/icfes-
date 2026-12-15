@@ -34,6 +34,7 @@ export default function MotorSimulacro({ route, navigation }) {
   const [preguntas, setPreguntas] = useState([]);
   const [intentoId, setIntentoId] = useState(null);
   const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState(null);
   
   // Estados del examen
   const [indiceActual, setIndiceActual] = useState(0);
@@ -49,42 +50,44 @@ export default function MotorSimulacro({ route, navigation }) {
   const [mostrarCelebracion, setMostrarCelebracion] = useState(false);
   const [puntajeFinal, setPuntajeFinal] = useState(0);
 
-  useEffect(() => {
-    let activo = true;
-    const inicializarSimulacro = async () => {
-      try {
-        const [{ data: { user } }, intento] = await Promise.all([
-          supabase.auth.getUser(),
-          iniciarIntentoSimulacro({ cantidad: cantidadPreguntas, nivel: nivelSimulacro }),
-        ]);
+  const inicializarSimulacro = useCallback(async () => {
+    setCargando(true);
+    setErrorCarga(null);
+    try {
+      const [{ data: { user } }, intento] = await Promise.all([
+        supabase.auth.getUser(),
+        iniciarIntentoSimulacro({ cantidad: cantidadPreguntas, nivel: nivelSimulacro }),
+      ]);
 
-        if (!activo) return;
-        setIntentoId(intento?.intento_id || null);
-        setPreguntas(Array.isArray(intento?.preguntas) ? intento.preguntas : []);
+      setIntentoId(intento?.intento_id || null);
+      setPreguntas(Array.isArray(intento?.preguntas) ? intento.preguntas : []);
 
-        if (user) {
-          const { data: userData } = await supabase
-            .from('usuarios')
-            .select('puntaje_meta')
-            .eq('id', user.id)
-            .maybeSingle();
-          if (activo && userData && userData.puntaje_meta) {
-            setPuntajeMeta(userData.puntaje_meta);
-          }
+      if (user) {
+        const { data: userData } = await supabase
+          .from('usuarios')
+          .select('puntaje_meta')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (userData && userData.puntaje_meta) {
+          setPuntajeMeta(userData.puntaje_meta);
         }
-      } catch (error) {
-        console.log('Error iniciando simulacro:', error.message);
-      } finally {
-        if (activo) setCargando(false);
       }
-    };
-    inicializarSimulacro();
-    return () => { activo = false; };
+    } catch (error) {
+      console.log('Error iniciando simulacro:', error.message);
+      setErrorCarga(error?.message || 'No se pudo iniciar el simulacro.');
+      setPreguntas([]);
+    } finally {
+      setCargando(false);
+    }
   }, [cantidadPreguntas, nivelSimulacro]);
+
+  useEffect(() => {
+    inicializarSimulacro();
+  }, [inicializarSimulacro]);
 
   // Efecto para el temporizador
   useEffect(() => {
-    if (cargando || examenTerminado) return;
+    if (cargando || examenTerminado || preguntas.length === 0) return;
 
     if (tiempoRestante <= 0) {
       finalizarExamen();
@@ -179,6 +182,25 @@ const finalizarExamen = async (respuestasFinales = respuestasUsuario) => {
       <View style={estilos.pantallaCentrada}>
         <ActivityIndicator size="large" color="#4648d4" />
         <Text style={{marginTop: 10, color: '#64748B'}}>Preparando tu simulacro...</Text>
+      </View>
+    );
+  }
+
+  if (errorCarga) {
+    return (
+      <View style={estilos.pantallaCentrada}>
+        <Text style={{ color: '#EF4444', fontWeight: 'bold', fontSize: 16, marginBottom: 8 }}>
+          No se pudo iniciar el simulacro
+        </Text>
+        <Text style={{ color: '#64748B', textAlign: 'center', paddingHorizontal: 24 }}>
+          {errorCarga}
+        </Text>
+        <TouchableOpacity onPress={inicializarSimulacro} style={{ marginTop: 20, backgroundColor: '#4648d4', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 }}>
+          <Text style={{ color: '#FFF', fontWeight: 'bold' }}>Reintentar</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginTop: 14 }}>
+          <Text style={{ color: '#4648d4', fontWeight: 'bold' }}>Volver</Text>
+        </TouchableOpacity>
       </View>
     );
   }

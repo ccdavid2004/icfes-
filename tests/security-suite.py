@@ -100,7 +100,7 @@ INSERT INTO public.usuarios (id, nombre, apellido, correo, puntaje_meta) VALUES
   ('22222222-2222-2222-2222-222222222222', 'Estudiante', 'B', 'estB@demo.local', 320);
 INSERT INTO public.preguntas (materia, texto_pregunta, opcion_a, opcion_b, opcion_c, opcion_d, respuesta_correcta, justificacion)
 SELECT m, 'Pregunta QA ' || g || ' de ' || m, 'Correcta', 'Distractor B', 'Distractor C', 'Distractor D', 'A', 'Justificacion QA'
-FROM unnest(ARRAY['Lectura Crítica','Matemáticas','Sociales','Ciencias Naturales','Inglés']) AS m, generate_series(1, 5) AS g;
+FROM unnest(ARRAY['Lectura Crítica','Matemáticas','Sociales','Sociales y Ciudadanas','Ciencias Naturales','Inglés']) AS m, generate_series(1, 5) AS g;
 INSERT INTO public.resultados_simulacros (usuario_id, puntaje_icfes, correctas, total_preguntas, detalle_respuestas, nivel)
 VALUES ('11111111-1111-1111-1111-111111111111', 250, 5, 10, '[]'::jsonb, 'Fácil');
 ALTER TABLE public.preguntas ENABLE ROW LEVEL SECURITY;
@@ -126,14 +126,15 @@ CREATE POLICY "Usuarios pueden insertar sus propias prácticas" ON public.result
                 (os.path.join(MIG_DIR, "002_endurecimiento_rls_y_privilegios.sql"), "/tmp/002.sql"),
                 (os.path.join(MIG_DIR, "003_arquitectura_intentos_y_calificacion_servidor.sql"), "/tmp/003.sql"),
                 (os.path.join(MIG_DIR, "004_auth_trigger_e_inmutabilidad_practica.sql"), "/tmp/004.sql"),
+                (os.path.join(MIG_DIR, "005_correccion_motores_rango_y_materias.sql"), "/tmp/005.sql"),
                 (seed_path, "/tmp/000_seed.sql"),
             ]:
                 run_cmd(["docker", "cp", src, f"{db}:{dst}"])
 
-        # Fase 1 Aditiva (estado actual de produccion: 001 + 003 + 004, sin 002)
+        # Fase 1 Aditiva (estado actual de produccion: 001 + 003 + 004 + 005, sin 002)
         run_cmd(["docker", "exec", db, "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
                  "-f", "/tmp/000_shim.sql", "-f", "/tmp/001.sql", "-f", "/tmp/000_seed.sql",
-                 "-f", "/tmp/003.sql", "-f", "/tmp/004.sql"])
+                 "-f", "/tmp/003.sql", "-f", "/tmp/004.sql", "-f", "/tmp/005.sql"])
 
         run_cmd(["docker", "run", "-d", "--name", rest, "--network", net, "-p", f"127.0.0.1:{port}:3000",
                  "-e", f"PGRST_DB_URI=postgres://authenticator:auth_pass@{db}:5432/postgres",
@@ -246,8 +247,17 @@ CREATE POLICY "Usuarios pueden insertar sus propias prácticas" ON public.result
 
         st, _ = req(base_url, "POST", "/rpc/verificar_respuesta_practica", tok_b, {"p_intento_id": prac_id, "p_pregunta_id": q0_id, "p_opcion": "A"})
         assert st == 400
-        print("PASS [16/16] Bloqueo cruzado en verificar_respuesta_practica")
-        print("ALL_16_SECURITY_TESTS_PASSED")
+        print("PASS [16/18] Bloqueo cruzado en verificar_respuesta_practica")
+
+        st, icfes_254 = req(base_url, "POST", "/rpc/iniciar_intento_evaluacion", tok_a, {"p_tipo": "simulacro", "p_materia": None, "p_cantidad": 254, "p_nivel": "ICFES"})
+        assert st == 200 and len(icfes_254.get("preguntas", [])) == 30
+        print("PASS [17/18] Simulacro ICFES 254 preguntas aceptado por RPC (sin error rango 1..100)")
+
+        st, soc_prac = req(base_url, "POST", "/rpc/iniciar_intento_evaluacion", tok_a, {"p_tipo": "practica", "p_materia": "Sociales", "p_cantidad": 10, "p_nivel": None})
+        assert st == 200 and len(soc_prac.get("preguntas", [])) == 10
+        assert any(q["materia"] == "Sociales y Ciudadanas" for q in soc_prac["preguntas"])
+        print("PASS [18/18] Alias Sociales incluye preguntas de Sociales y Ciudadanas")
+        print("ALL_18_SECURITY_AND_REGRESSION_TESTS_PASSED")
     finally:
         run_cmd(["docker", "rm", "-f", rest, db], check=False)
         run_cmd(["docker", "network", "rm", net], check=False)
