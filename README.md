@@ -1,7 +1,10 @@
 # ICFES Prep (`PREP ICFES`)
 
-Aplicación móvil multiplataforma desarrollada con **React Native**, **Expo** y **Supabase** para apoyar la preparación académica de estudiantes frente a las pruebas **Saber 11**.
+![ICFES Prep](docs/media/portada-icfes-1600x900.png)
 
+Aplicación multiplataforma (**Web**, **Android** e **iOS**) desarrollada con **React Native**, **Expo** y **Supabase** para apoyar la preparación académica de estudiantes frente a las pruebas **Saber 11**.
+
+> **Demo web publicada:** [https://icfes-6id.pages.dev/](https://icfes-6id.pages.dev/)
 > **Aviso importante:** Esta es una aplicación independiente de preparación académica con fines formativos. **No es una aplicación oficial del ICFES** ni está afiliada a dicha entidad.
 
 ---
@@ -40,36 +43,39 @@ Aplicación móvil multiplataforma desarrollada con **React Native**, **Expo** y
 ```
 icfes-/
 ├── App.js                        # Raíz, Deep Linking, control de sesión y Stack principal
-├── app.json                      # Configuración Expo (Android/iOS, EAS, Hermes)
+├── app.json                      # Configuración Expo (Web, Android/iOS, EAS, Hermes)
 ├── eas.json                      # Perfiles de compilación EAS (development, preview APK, production)
+├── scripts/
+│   └── fix-web-fonts.mjs         # Ajuste de rutas de fuentes vector-icons para Cloudflare Pages
+├── supabase/migrations/          # Migraciones SQL versionadas (001 a 005)
+├── tests/                        # Pruebas de sintaxis, seguridad (18 casos) y E2E web (Chrome/Edge)
 ├── assets/                       # Iconos y splash screen
 └── src/
     ├── componentes/              # Botones, tarjetas animadas, zoom de imágenes y racha flotante
-    ├── contextos/                # ThemeContext (tema claro/oscuro y animaciones)
+    ├── contextos/                # ThemeContext (tema claro/oscuro, racha y animaciones)
     ├── navegacion/               # NavegacionPrincipal (Bottom Tabs: Inicio, Progreso, Simulacros, Ajustes)
     ├── pantallas/                # Pantallas de auth, onboarding, motores, resultados, racha y ajustes
     ├── servicios/
-    │   ├── supabase.js           # Cliente Supabase con persistencia de sesión en AsyncStorage
-    │   ├── cachePreguntas.js     # Caché en memoria JS para precarga rápida de preguntas
+    │   ├── supabase.js           # Cliente Supabase con persistencia de sesión (AsyncStorage / web)
+    │   ├── cachePreguntas.js     # Cliente RPC seguro (iniciar/verificar/finalizar en servidor)
     │   └── ServicioNotificaciones.js
     └── tema/                     # Paleta de colores
 ```
 
-### Nota sobre persistencia y caché
-- **`AsyncStorage`** se utiliza para conservar la sesión autenticada de Supabase y las preferencias locales (tema, animaciones y horario de notificaciones).
-- **`cachePreguntas.js`** implementa un **caché en memoria RAM de JavaScript** durante la sesión activa para acelerar la apertura de simulacros (no persiste el banco de preguntas en disco).
+### Nota sobre persistencia y seguridad de evaluación
+- **`AsyncStorage` / `localStorage`** conserva la sesión autenticada de Supabase y las preferencias locales (tema, animaciones y horario de notificaciones).
+- **`cachePreguntas.js`** no descarga ni almacena `respuesta_correcta` ni `justificacion`; toda selección de ítems y calificación se ejecuta en PostgreSQL mediante funciones RPC `SECURITY DEFINER` (`iniciar_intento_evaluacion`, `verificar_respuesta_practica`, `finalizar_intento_evaluacion`).
 
 ---
 
-## Modelo de datos esperado en Supabase
+## Modelo de datos y migraciones SQL (`supabase/migrations/`)
 
-Según las consultas verificadas en el código fuente, la aplicación interactúa con las siguientes tablas:
-- `usuarios`: perfil del estudiante, nombre, puntaje objetivo y estado `onboarding_completado`.
-- `preguntas`: banco de preguntas consultado por los motores de práctica y simulacro.
-- `resultados_simulacros`: registro de simulacros completados por usuario.
-- `resultados_practicas`: registro de sesiones de práctica por materia.
-
-*(Nota: Los scripts SQL de creación de estas tablas no se encuentran versionados dentro del repositorio.)*
+El esquema y la seguridad en PostgreSQL están versionados en `supabase/migrations/`:
+- `001_esquema_base.sql`: tablas `usuarios`, `preguntas`, `resultados_simulacros` y `resultados_practicas`.
+- `002_endurecimiento_rls_y_privilegios.sql`: privilegios mínimos, bloqueo de acceso anónimo y lectura directa restringida sobre `preguntas`.
+- `003_arquitectura_intentos_y_calificacion_servidor.sql`: tabla `intentos_evaluacion` y RPCs de calificación server-side con `FOR UPDATE`.
+- `004_auth_trigger_e_inmutabilidad_practica.sql`: trigger `on_auth_user_created` e inmutabilidad en prácticas.
+- `005_correccion_motores_rango_y_materias.sql`: soporte de simulacro de hasta 300 preguntas (ICFES 254) y normalización de materias.
 
 ---
 
@@ -110,23 +116,34 @@ npx expo export --platform android
 
 ---
 
-## Compatibilidad de plataformas y limitaciones
+## Compatibilidad de plataformas y pruebas
 
-- **Android:** Soportado (configuración y empaquetado Metro/Hermes verificados para SDK 54).
-- **iOS:** Configurado en `app.json` (`bundleIdentifier: com.preicfes.app`); requiere macOS/Xcode o EAS Build para compilar y validar.
-- **Web:** **No habilitada actualmente** (`react-native-web` y `react-dom` no están instalados y la app utiliza módulos nativos como `expo-notifications` y `datetimepicker`).
-- **Limitaciones actuales:** No cuenta con suite de pruebas automatizadas ni esquema SQL versionado en el repositorio.
+- **Web (Prioridad actual):** Habilitada con `react-native-web` y desplegada en **Cloudflare Pages** ([icfes-6id.pages.dev](https://icfes-6id.pages.dev/)) usando `npm run build:web`.
+- **Android / iOS:** Configuración Expo SDK 54 (`app.json`, `eas.json`) conservada en código.
+- **Comandos de verificación:**
+  ```bash
+  npm run build:web       # Exportación web + ajuste de fuentes para Cloudflare Pages
+  npm run test:syntax     # Validación sintáctica y escaneo de secretos
+  npm run test:security   # 18 pruebas de seguridad PostgreSQL/PostgREST y regresión
+  npm run test:e2e        # Pruebas automatizadas en Chrome y Edge
+  ```
 
 ---
 
 ## Seguridad
 
-- El archivo `.env` está excluido de Git mediante `.gitignore` y solo debe contener la URL y clave pública `anon` de Supabase.
-- La protección real de perfiles y resultados académicos depende de que **Row Level Security (RLS)** esté habilitado en Supabase restringiendo `usuarios`, `resultados_simulacros` y `resultados_practicas` a `auth.uid()`.
+- El archivo `.env` está excluido de Git mediante `.gitignore` y solo debe contener la URL y clave pública `anon`/`publishable` de Supabase.
+- La calificación se ejecuta en servidor (`SECURITY DEFINER`, `search_path = public, pg_temp`, `auth.uid()`) sin exponer respuestas correctas al cliente antes de finalizar.
 
-## Capturas futuras
+## Capturas, arquitectura y demostración
 
-- *Espacio reservado para capturas reales tomadas en emulador Android (`Pixel_7`) tras validación con cuenta de demostración.*
+![Arquitectura ICFES Prep](docs/media/arquitectura-icfes.png)
+
+| Inicio de sesión | Dashboard | Simulacros | Pregunta | Progreso |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Login](docs/media/02-login.png) | ![Inicio](docs/media/04-pantalla-principal.png) | ![Simulacros](docs/media/05-menu-simulacros.png) | ![Pregunta](docs/media/07-pregunta-simulacro.png) | ![Progreso](docs/media/10-progreso.png) |
+
+- **Video demostrativo (1080p, datos sintéticos):** [`docs/media/icfes-demo-horizontal-1080p.mp4`](docs/media/icfes-demo-horizontal-1080p.mp4)
 
 ## Autoría
 
